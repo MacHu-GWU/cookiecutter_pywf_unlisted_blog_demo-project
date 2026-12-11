@@ -12,6 +12,7 @@ sub packages and modules
 
     api <api>
     builder <builder>
+    config <config>
     constants <constants>
     defaults <defaults>
     emitter <emitter>

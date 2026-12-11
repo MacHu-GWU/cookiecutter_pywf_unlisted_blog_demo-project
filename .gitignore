@@ -153,11 +153,12 @@ $RECYCLE.BIN/
 *.lnk
 
 # Unlisted blog publishing
-# R2 credentials, copied from .env.secret.example. Never commit.
-.env.secret
 # Planning notes next to a subgroup or blog, never published.
 blogs/*/*/_*.md
 blogs/*/*/*/_*.md
 # Test artifacts kept for manual inspection.
 tests/sample_blog_output.html
 tests/data/emitter/tmp/
+
+# Personal mise overrides (real bucket, domain, secret key paths). mise loads it on top of mise.toml.
+mise.local.toml

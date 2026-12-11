@@ -65,9 +65,8 @@ from .scanner import ListBlogResult
 from .scanner import list_groups
 from .scanner import list_subgroups
 from .scanner import list_blogs
-from .defaults import load_r2_bucket
-from .defaults import load_r2_domain
-from .defaults import load_r2_prefix
+from .config import ConfigError
+from .config import Config
 from .defaults import resolve_group_path
 from .defaults import resolve_subgroup_path
 from .defaults import resolve_blog_path

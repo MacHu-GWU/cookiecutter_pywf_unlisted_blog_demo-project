@@ -1,76 +1,16 @@
 # -*- coding: utf-8 -*-
 
 """
-单测 ``cookiecutter_pywf_unlisted_blog_demo.defaults`` — 环境变量加载与路径解析.
+单测 ``cookiecutter_pywf_unlisted_blog_demo.defaults`` — CLI 路径参数解析.
 """
 
-import pytest
-
-from cookiecutter_pywf_unlisted_blog_demo.constants import EnvVarNameEnum
-from cookiecutter_pywf_unlisted_blog_demo.defaults import load_r2_bucket
-from cookiecutter_pywf_unlisted_blog_demo.defaults import load_r2_domain
-from cookiecutter_pywf_unlisted_blog_demo.defaults import load_r2_prefix
 from cookiecutter_pywf_unlisted_blog_demo.defaults import resolve_blog_path
 from cookiecutter_pywf_unlisted_blog_demo.defaults import resolve_group_path
 from cookiecutter_pywf_unlisted_blog_demo.defaults import resolve_subgroup_path
+
+import pytest
+
 from cookiecutter_pywf_unlisted_blog_demo.paths import path_enum
-
-
-# ============================================================================
-# load_r2_* 系列
-# ============================================================================
-
-
-class TestLoadR2Bucket:
-    def test_explicit_value(self):
-        assert load_r2_bucket("my-bucket") == "my-bucket"
-
-    def test_from_env(self, monkeypatch):
-        monkeypatch.setenv(EnvVarNameEnum.r2_bucket_name.value, "env-bucket")
-        assert load_r2_bucket(None) == "env-bucket"
-
-    def test_missing_raises(self, monkeypatch):
-        monkeypatch.delenv(EnvVarNameEnum.r2_bucket_name.value, raising=False)
-        with pytest.raises(ValueError, match="UBDEMO_R2_BUCKET_NAME"):
-            load_r2_bucket(None)
-
-    def test_explicit_overrides_env(self, monkeypatch):
-        monkeypatch.setenv(EnvVarNameEnum.r2_bucket_name.value, "env-bucket")
-        assert load_r2_bucket("explicit") == "explicit"
-
-
-class TestLoadR2Domain:
-    def test_explicit_value(self):
-        assert load_r2_domain("example.com") == "example.com"
-
-    def test_from_env(self, monkeypatch):
-        monkeypatch.setenv(EnvVarNameEnum.r2_domain_name.value, "env.com")
-        assert load_r2_domain(None) == "env.com"
-
-    def test_missing_raises(self, monkeypatch):
-        monkeypatch.delenv(EnvVarNameEnum.r2_domain_name.value, raising=False)
-        with pytest.raises(ValueError, match="UBDEMO_R2_DOMAIN_NAME"):
-            load_r2_domain(None)
-
-
-class TestLoadR2Prefix:
-    def test_explicit_value(self):
-        assert load_r2_prefix("my/prefix") == "my/prefix"
-
-    def test_from_env(self, monkeypatch):
-        monkeypatch.setenv(EnvVarNameEnum.r2_prefix_name.value, "env/prefix")
-        assert load_r2_prefix(None) == "env/prefix"
-
-    def test_missing_raises(self, monkeypatch):
-        monkeypatch.delenv(EnvVarNameEnum.r2_prefix_name.value, raising=False)
-        with pytest.raises(ValueError, match="UBDEMO_R2_PREFIX_NAME"):
-            load_r2_prefix(None)
-
-    def test_env_cli_loaded(self):
-        assert path_enum.path_env_cli.is_file()
-        assert load_r2_prefix() == "ubdemo-prefix/blogs"
-        assert load_r2_domain() == "ubdemo-blogs.example.com"
-        assert load_r2_bucket() == "ubdemo-seed-bucket"
 
 
 # ============================================================================

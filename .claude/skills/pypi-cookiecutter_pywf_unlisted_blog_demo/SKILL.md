@@ -61,8 +61,12 @@ Scan (`scanner.py`):
 - `all_doc_field_valid(doc) -> bool`, `collect_doc_problems(doc) -> list[str]`: e.g. `"prop.topic: MISSING"`.
 - `is_valid_group_folder_name(name)`, `is_valid_group_dir(p)`, `is_valid_blog_folder_name(name)`, `is_valid_blog_dir(p)`, `is_valid_h1(h1)`: all `-> bool`.
 
+Config (`config.py`):
+- `Config(r2_bucket_name, r2_domain_name, r2_prefix_name, r2_access_key, r2_secret_key, r2_endpoint)`: frozen dataclass, all `str`, default `""`; the three secrets are left out of `repr`.
+- `Config.load(**overrides) -> Config`: reads the `EnvVarNameEnum` env vars; a non-empty override wins; an unknown field raises `TypeError`.
+- `Config.require(*fields)`, `require_link()` (domain, prefix), `require_r2()` (all six): raise `ConfigError` (a `ValueError`) naming the missing env vars.
+
 CLI helpers (`defaults.py`):
-- `load_r2_bucket(bucket=None) -> str`, `load_r2_domain(domain=None) -> str`, `load_r2_prefix(prefix=None) -> str`: explicit value, else env var, else `ValueError`.
 - `resolve_group_path(raw) -> Path`, `resolve_subgroup_path(raw) -> Path`, `resolve_blog_path(raw) -> Path`: normalize and validate a path under the repo `blogs/`.
 
 Create (`init.py`), each raises `FileExistsError` if `README.md` exists:

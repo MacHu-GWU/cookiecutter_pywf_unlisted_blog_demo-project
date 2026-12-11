@@ -35,14 +35,16 @@ cli ─┬─ api (re-exports only)
      ├─ update_subgroup ─ emitter, parser, scanner, logger, constants, models
      ├─ builder ───────── renderer, scanner, logger, paths, constants, models
      ├─ publisher ─────── logger, paths, constants   (boto3 client injected by cli)
-     └─ defaults ──────── scanner, paths, constants  (python-dotenv reads .env.cli)
+     ├─ config ────────── constants                  (Config.load() reads env vars)
+     └─ defaults ──────── scanner, paths
 scanner ── parser, models, paths
 parser ─── models, constants
 leaves: constants, models, paths, utils, logger, renderer (markdown + pygments + static/)
 ```
 
 - `cli.py` is a python-fire class `Cli` with sub-groups `ListCli`, `CheckCli`, `InitCli`; `main()` is the console script `ubdemo`. It parses arguments, builds the boto3 client (`_build_r2_s3_client`), and calls one function per command. Keep logic out of it: `cli.py` is excluded from coverage.
-- `defaults.py` loads `.env.cli` at import time and resolves CLI paths (`resolve_group_path` and friends) that may be absolute, repo-relative or `blogs/`-relative.
+- `config.py`: `Config` holds bucket, domain, prefix and the three R2 credentials; `Config.load(**overrides)` reads the env vars named in `constants.EnvVarNameEnum` (field names equal member names), and `require_link()` / `require_r2()` raise `ConfigError` naming the missing variables. `cli.py` maps `ConfigError` to an exit with a message.
+- `defaults.py` resolves CLI paths (`resolve_group_path` and friends) that may be absolute, repo-relative or `blogs/`-relative.
 - `logger.py` is a small stdlib wrapper (`BlogLogger.info`, `ruler`, `disabled`) that writes to stderr, so stdout stays a clean JSON channel.
 
 ---

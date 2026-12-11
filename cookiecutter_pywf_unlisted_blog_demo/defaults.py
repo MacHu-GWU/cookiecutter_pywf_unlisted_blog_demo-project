@@ -1,62 +1,20 @@
 # -*- coding: utf-8 -*-
 
 """
-CLI 参数默认值加载与路径解析.
+CLI 路径参数解析.
 
-- ``load_r2_*`` 系列: 优先用 CLI 显式传入值, 否则从环境变量回退, 都没有则报错.
-- ``resolve_*_path`` 系列: 将 CLI 传入的路径 (绝对 / repo 相对 / blogs 相对)
-  归一化为绝对路径, 并校验是否落在 ``blogs/`` 下且符合层级命名规范.
+``resolve_*_path`` 系列: 将 CLI 传入的路径 (绝对 / repo 相对 / blogs 相对)
+归一化为绝对路径, 并校验是否落在 ``blogs/`` 下且符合层级命名规范.
+配置项 (bucket, domain, prefix, 凭据) 见 :mod:`.config`.
 """
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
-from dotenv import load_dotenv
-
-from .constants import EnvVarNameEnum
 from .paths import path_enum
 from .scanner import is_valid_group_folder_name
 from .scanner import is_valid_blog_folder_name
-
-if path_enum.path_env_cli.is_file():
-    load_dotenv(path_enum.path_env_cli)
-
-
-# ============================================================================
-# 环境变量加载
-# ============================================================================
-
-
-def _load_r2_env(
-    explicit: str | None,
-    env_var: EnvVarNameEnum,
-    label: str,
-) -> str:
-    """优先用显式值, 否则读环境变量, 都没有则报错."""
-    if explicit:
-        return explicit
-    value = os.environ.get(env_var.value)
-    if not value:
-        raise ValueError(f"{label} not provided and env var {env_var.value} is not set")
-    return value
-
-
-def load_r2_bucket(bucket: str | None = None) -> str:
-    """返回 R2 bucket 名. 优先用显式值, 否则读环境变量."""
-    return _load_r2_env(bucket, EnvVarNameEnum.r2_bucket_name, "bucket")
-
-
-def load_r2_domain(domain: str | None = None) -> str:
-    """返回 R2 domain 名. 优先用显式值, 否则读环境变量."""
-    return _load_r2_env(domain, EnvVarNameEnum.r2_domain_name, "domain")
-
-
-def load_r2_prefix(prefix: str | None = None) -> str:
-    """返回 R2 prefix 名. 优先用显式值, 否则读环境变量."""
-    return _load_r2_env(prefix, EnvVarNameEnum.r2_prefix_name, "prefix")
-
 
 # ============================================================================
 # 路径解析

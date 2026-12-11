@@ -72,8 +72,18 @@ class PropertyKeyEnum(enum.Enum):
 
 
 class EnvVarNameEnum(str, enum.Enum):
-    """环境变量名, 用于 CLI 参数的默认值回退."""
+    """
+    :class:`~cookiecutter_pywf_unlisted_blog_demo.config.Config` 读取的环境变量名.
 
-    r2_bucket_name = "UBDEMO_R2_BUCKET_NAME"
-    r2_domain_name = "UBDEMO_R2_DOMAIN_NAME"
-    r2_prefix_name = "UBDEMO_R2_PREFIX_NAME"
+    成员名与 ``Config`` 的字段名一一对应. 值由 ``mise.toml`` 的 ``[env]`` 提供:
+    不敏感的直接写在里面, 敏感的通过 home-secret-toml 读取.
+    """
+
+    # fmt: off
+    r2_bucket_name = "UBDEMO_R2_BUCKET_NAME"  #: R2 bucket 名.
+    r2_domain_name = "UBDEMO_R2_DOMAIN_NAME"  #: 公开域名, 用于拼本文链接.
+    r2_prefix_name = "UBDEMO_R2_PREFIX_NAME"  #: bucket 内的 key 前缀, 也是公开 URL 的路径前缀.
+    r2_access_key = "UBDEMO_R2_ACCESS_KEY"  #: R2 API token 的 Access Key ID. 敏感.
+    r2_secret_key = "UBDEMO_R2_SECRET_KEY"  #: R2 API token 的 Secret Access Key. 敏感.
+    r2_endpoint = "UBDEMO_R2_ENDPOINT"  #: ``https://<account_id>.r2.cloudflarestorage.com``. 含账号 ID, 按敏感处理.
+    # fmt: on

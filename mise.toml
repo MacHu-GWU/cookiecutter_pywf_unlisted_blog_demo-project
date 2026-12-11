@@ -8,10 +8,19 @@ PYPI_TOKEN = "{{ exec(command='uvx --from home-secret-toml hst get pypi.accounts
 # Make uv use the mise Python below (first ``python`` on PATH), not a uv-managed one
 # or a global ``~/.config/uv/.python-version`` pin. ``[tools] python`` is the one dev version.
 UV_PYTHON = "python"
-# Blog publishing settings: .env.cli (tracked, no secrets) then .env.secret (git-ignored,
-# R2 credentials, copy it from .env.secret.example). A missing .env.secret is fine:
-# dry-run tasks still work, and real-run publish tasks fail with "not set".
-_.file = [".env.cli", { path = ".env.secret", redact = true }]
+
+# --- Blog publishing config ---
+# Read by cookiecutter_pywf_unlisted_blog_demo.config.Config.load(); the names are in
+# constants.EnvVarNameEnum. Non-secret values are written here. Secrets are read from
+# $HOME/home_secret.toml with the home-secret-toml CLI: replace PLACEHOLDER with your
+# key path. A secret that cannot be read becomes an empty string, so mise still loads,
+# local tasks still work, and the R2 tasks stop with "config not set".
+UBDEMO_R2_BUCKET_NAME = "ubdemo-seed-bucket"
+UBDEMO_R2_DOMAIN_NAME = "ubdemo-blogs.example.com"
+UBDEMO_R2_PREFIX_NAME = "ubdemo-prefix/blogs"
+UBDEMO_R2_ACCESS_KEY = "{{ exec(command='uvx --from home-secret-toml hst get PLACEHOLDER 2>/dev/null || true') }}"
+UBDEMO_R2_SECRET_KEY = "{{ exec(command='uvx --from home-secret-toml hst get PLACEHOLDER 2>/dev/null || true') }}"
+UBDEMO_R2_ENDPOINT = "{{ exec(command='uvx --from home-secret-toml hst get PLACEHOLDER 2>/dev/null || true') }}"
 
 [tools]
 python = "3.12" # the dev Python; .readthedocs.yml reads it from here
@@ -188,8 +197,6 @@ run = ".venv/bin/python .mise/tasks/check_mermaid.py"
 description = "🔎 Dry-run: show which blogs' blog_id / link would be repaired"
 run = """
 .venv/bin/ubdemo repair-blog-ids \
-    --domain="$UBDEMO_R2_DOMAIN_NAME" \
-    --prefix="$UBDEMO_R2_PREFIX_NAME" \
     --verbose=True \
     --print-json=False
 """
@@ -198,8 +205,6 @@ run = """
 description = "🛠️ Real run: assign missing/invalid blog_id and update link in all blogs"
 run = """
 .venv/bin/ubdemo repair-blog-ids \
-    --domain="$UBDEMO_R2_DOMAIN_NAME" \
-    --prefix="$UBDEMO_R2_PREFIX_NAME" \
     --real-run \
     --verbose=True \
     --print-json=False
@@ -246,12 +251,6 @@ run = """
 description = "🔎 Dry-run publish: show which objects would be uploaded to R2"
 run = """
 .venv/bin/ubdemo publish \
-    --bucket="$UBDEMO_R2_BUCKET_NAME" \
-    --prefix="$UBDEMO_R2_PREFIX_NAME" \
-    --domain="$UBDEMO_R2_DOMAIN_NAME" \
-    --access-key="$UBDEMO_R2_ACCESS_KEY" \
-    --secret-key="$UBDEMO_R2_SECRET_KEY" \
-    --endpoint="$UBDEMO_R2_ENDPOINT" \
     --verbose=True \
     --print-json=False
 """
@@ -260,12 +259,6 @@ run = """
 description = "📤 Real publish: upload tmp/blogs/ to R2 bucket <prefix>/ (non-destructive)"
 run = """
 .venv/bin/ubdemo publish \
-    --bucket="$UBDEMO_R2_BUCKET_NAME" \
-    --prefix="$UBDEMO_R2_PREFIX_NAME" \
-    --domain="$UBDEMO_R2_DOMAIN_NAME" \
-    --access-key="$UBDEMO_R2_ACCESS_KEY" \
-    --secret-key="$UBDEMO_R2_SECRET_KEY" \
-    --endpoint="$UBDEMO_R2_ENDPOINT" \
     --real-run \
     --verbose=True \
     --print-json=False
@@ -295,12 +288,6 @@ mise run ubdemo-publish-real-run
 description = "🔎 Dry-run delete: list R2 objects that have no local counterpart"
 run = """
 .venv/bin/ubdemo delete-orphans \
-    --bucket="$UBDEMO_R2_BUCKET_NAME" \
-    --prefix="$UBDEMO_R2_PREFIX_NAME" \
-    --domain="$UBDEMO_R2_DOMAIN_NAME" \
-    --access-key="$UBDEMO_R2_ACCESS_KEY" \
-    --secret-key="$UBDEMO_R2_SECRET_KEY" \
-    --endpoint="$UBDEMO_R2_ENDPOINT" \
     --verbose=True \
     --print-json=False
 """
@@ -309,12 +296,6 @@ run = """
 description = "🗑️ Real delete: remove R2 orphan objects (DESTRUCTIVE, requires fresh build)"
 run = """
 .venv/bin/ubdemo delete-orphans \
-    --bucket="$UBDEMO_R2_BUCKET_NAME" \
-    --prefix="$UBDEMO_R2_PREFIX_NAME" \
-    --domain="$UBDEMO_R2_DOMAIN_NAME" \
-    --access-key="$UBDEMO_R2_ACCESS_KEY" \
-    --secret-key="$UBDEMO_R2_SECRET_KEY" \
-    --endpoint="$UBDEMO_R2_ENDPOINT" \
     --real-run \
     --verbose=True \
     --print-json=False

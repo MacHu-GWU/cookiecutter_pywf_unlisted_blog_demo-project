@@ -24,7 +24,6 @@ class PathEnum:
     dir_tmp = dir_project_root / "tmp"
 
     # Blogs
-    path_env_cli = dir_project_root / ".env.cli"
     # 博客源目录: group / subgroup / blog 三层 README.md 加图片.
     dir_blogs = dir_project_root / "blogs"
     # 构建产物, 也是 R2 bucket prefix 的本地镜像: 每个页面一个 ``<blog_id>/`` 子目录.

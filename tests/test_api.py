@@ -63,9 +63,8 @@ def test():
     _ = api.list_groups
     _ = api.list_subgroups
     _ = api.list_blogs
-    _ = api.load_r2_bucket
-    _ = api.load_r2_domain
-    _ = api.load_r2_prefix
+    _ = api.ConfigError
+    _ = api.Config
     _ = api.resolve_group_path
     _ = api.resolve_subgroup_path
     _ = api.resolve_blog_path

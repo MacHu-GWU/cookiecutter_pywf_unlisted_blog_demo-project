@@ -25,9 +25,10 @@ description: "How publisher.py syncs tmp/blogs/ to Cloudflare R2 with boto3: the
 
 ## 3. Credentials and environment
 
-- `.env.cli` (committed): `UBDEMO_R2_BUCKET_NAME`, `UBDEMO_R2_DOMAIN_NAME`, `UBDEMO_R2_PREFIX_NAME` (`constants.EnvVarNameEnum`).
-- `.env.secret` (git-ignored, from `.env.secret.example`): `UBDEMO_R2_ACCESS_KEY`, `UBDEMO_R2_SECRET_KEY`, `UBDEMO_R2_ENDPOINT`.
-- `mise.toml` `[env] _.file` loads both; a missing `.env.secret` is fine. The CLI takes credentials only as explicit `--access-key`, `--secret-key`, `--endpoint` arguments. `cli._build_r2_s3_client` exits with a message when one is empty: even the dry-runs of publish and delete-orphans read the bucket.
+- All six values come from `config.Config.load()`, which reads the env vars in `constants.EnvVarNameEnum`: `UBDEMO_R2_BUCKET_NAME`, `UBDEMO_R2_DOMAIN_NAME`, `UBDEMO_R2_PREFIX_NAME`, `UBDEMO_R2_ACCESS_KEY`, `UBDEMO_R2_SECRET_KEY`, `UBDEMO_R2_ENDPOINT`. There are no `.env` files.
+- `mise.toml` `[env]` sets them: non-secret values in place, secrets through `{{ exec(command='uvx --from home-secret-toml hst get <key_path> 2>/dev/null || true') }}`. A secret that cannot be read becomes empty, so mise still loads; `Config.require_r2()` then names it.
+- The CLI accepts `--bucket`, `--domain`, `--prefix` as overrides, but no credential arguments, so secrets never reach a command line or shell history. `Config` keeps the three secrets out of its `repr`.
+- `cli._build_r2_s3_client(config)` calls `require_r2()` first: even the dry-runs of publish and delete-orphans read the bucket.
 - The client uses `region_name="auto"` and the account endpoint.
 
 ---

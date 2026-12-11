@@ -12,16 +12,18 @@ CLI 入口：`.venv/bin/ubdemo`。日常操作优先用 `mise run ubdemo-*` 任�
 
 ## 配置从哪来
 
-| 变量 | 文件 | 说明 |
-| :--- | :--- | :--- |
-| `UBDEMO_R2_BUCKET_NAME` | `.env.cli`（进 Git） | 本仓库是 `ubdemo-seed-bucket` |
-| `UBDEMO_R2_DOMAIN_NAME` | `.env.cli` | 本仓库是 `ubdemo-blogs.example.com` |
-| `UBDEMO_R2_PREFIX_NAME` | `.env.cli` | 本仓库是 `ubdemo-prefix/blogs` |
-| `UBDEMO_R2_ACCESS_KEY` | `.env.secret`（git-ignored） | 从 `.env.secret.example` 复制 |
-| `UBDEMO_R2_SECRET_KEY` | `.env.secret` | |
-| `UBDEMO_R2_ENDPOINT` | `.env.secret` | `https://<account_id>.r2.cloudflarestorage.com` |
+所有配置都写在 `mise.toml` 的 `[env]` 配置区, 由 `Config.load()` (`cookiecutter_pywf_unlisted_blog_demo/config.py`) 读取; 没有 `.env` 文件。
 
-mise 把两个文件都加载进每个任务。CLI 自己也会读 `.env.cli`，所以 domain、prefix、bucket 不传也能回退；三个凭证只在 mise 任务里才有。**永远不要 echo 或打印凭证的值**，也不要读 `.env.secret` 的内容，只检查它在不在。
+| 变量 | 来源 | 说明 |
+| :--- | :--- | :--- |
+| `UBDEMO_R2_BUCKET_NAME` | `mise.toml` 里直接写 | 本仓库是 `ubdemo-seed-bucket` |
+| `UBDEMO_R2_DOMAIN_NAME` | `mise.toml` 里直接写 | 本仓库是 `ubdemo-blogs.example.com` |
+| `UBDEMO_R2_PREFIX_NAME` | `mise.toml` 里直接写 | 本仓库是 `ubdemo-prefix/blogs` |
+| `UBDEMO_R2_ACCESS_KEY` | `hst get <key_path>`（home-secret-toml） | 模板里是 `PLACEHOLDER`, 由用户换成自己的 key path |
+| `UBDEMO_R2_SECRET_KEY` | 同上 | |
+| `UBDEMO_R2_ENDPOINT` | 同上 | `https://<account_id>.r2.cloudflarestorage.com` |
+
+这些变量只在 mise 环境里存在, 所以用 `mise run <task>` 或 `mise exec -- .venv/bin/ubdemo ...`。`--bucket`、`--domain`、`--prefix` 可以按命令覆盖; 凭证没有命令行参数。缺值时命令会报出缺的变量名并退出。**永远不要 echo 或打印凭证的值**, 也不要读 `$HOME/home_secret.toml`。
 
 公开 URL 的形状是 `https://<domain>/<prefix>/<blog_id>/index.html`。一次性配置见 `docs/source/03-Publishing-To-R2/index.rst`。
 
@@ -113,20 +115,15 @@ mise run ubdemo-all-real-run               # 同上，全部 real-run
 mise run ubdemo-deploy-real-run            # repair + update-subgroup 的 real-run，再跑 ubdemo-all-real-run
 ```
 
-**publish 和 delete-orphans 的 dry-run 也要读 bucket，所以同样需要 `.env.secret` 里的凭证。**
+**publish 和 delete-orphans 的 dry-run 也要读 bucket，所以同样需要三项凭证。**
 
 **凡是会写 R2 的 real-run（`ubdemo-publish-real-run`、`ubdemo-all-real-run`、`ubdemo-delete-orphans-real-run`、`ubdemo-deploy-real-run`），agent 不自己跑**：跑 dry-run、给用户看报告、把 real-run 命令交给用户自己执行。流程见 `/ubdemo-cloud-maintain`。delete-orphans 前必须先 `mise run ubdemo-build-real-run`；`tmp/blogs/` 里一个 `index.html` 都没有时命令会拒绝继续。
 
-直接调 CLI 时凭证是显式参数（mise 任务就是这么包的）：
+直接调 CLI 时, 凭证从 mise 环境读取, 不用传参:
 
 ```bash
-.venv/bin/ubdemo publish \
-    --access-key="$UBDEMO_R2_ACCESS_KEY" \
-    --secret-key="$UBDEMO_R2_SECRET_KEY" \
-    --endpoint="$UBDEMO_R2_ENDPOINT"
+mise exec -- .venv/bin/ubdemo publish --verbose=True --print-json=False
 ```
-
-这些变量只在 mise 环境里存在，所以实际操作用 mise 任务，不要自己拼。
 
 ## 小工具
 

@@ -2,7 +2,7 @@
 name: ubdemo-cloud-maintain
 description: 博客构建与发布维护助手。交互式引导用户完成 repair、update-subgroup、build、publish、delete-orphans：agent 先跑 dry-run 给用户看报告；本地 real-run 经用户同意后由 agent 跑，写 R2 的 real-run 一律只打印命令，由用户自己执行。
 disable-model-invocation: true
-allowed-tools: Read, Bash(mise run ubdemo-all), Bash(mise run ubdemo-repair-blog-ids*), Bash(mise run ubdemo-update-subgroup*), Bash(mise run ubdemo-build*), Bash(mise run ubdemo-publish), Bash(mise run ubdemo-delete-orphans), Bash(mise run ubdemo-check-*), Bash(test -f .env.secret*)
+allowed-tools: Read, Bash(mise run ubdemo-all), Bash(mise run ubdemo-repair-blog-ids*), Bash(mise run ubdemo-update-subgroup*), Bash(mise run ubdemo-build*), Bash(mise run ubdemo-publish), Bash(mise run ubdemo-delete-orphans), Bash(mise run ubdemo-check-*)
 ---
 
 # 博客构建与发布维护助手
@@ -70,7 +70,7 @@ repair、update-subgroup、build 的 real-run 只改本地文件（`blogs/` 下�
 
 ### 凭证
 
-publish 和 delete-orphans **连 dry-run 都要读 bucket**，所以需要 `.env.secret` 里的 `UBDEMO_R2_ACCESS_KEY`、`UBDEMO_R2_SECRET_KEY`、`UBDEMO_R2_ENDPOINT`。跑之前用 `test -f .env.secret` 确认文件存在；不存在就告诉用户从 `.env.secret.example` 复制一份自己填，不要替他填，**不要读取或打印里面的值**。任务报 "not set" 也是这个原因。
+publish 和 delete-orphans **连 dry-run 都要读 bucket**，所以需要 `UBDEMO_R2_ACCESS_KEY`、`UBDEMO_R2_SECRET_KEY`、`UBDEMO_R2_ENDPOINT`。它们由 `mise.toml` 的 `[env]` 配置区通过 home-secret-toml 读取。任务报 "config not set" 时, 告诉用户把 `mise.toml` 里对应的 `PLACEHOLDER` 换成自己的 key path, 不要替他填, **不要读 `$HOME/home_secret.toml`, 不要打印凭证的值**。
 
 ### 一键发布
 

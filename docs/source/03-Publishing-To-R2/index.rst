@@ -7,26 +7,29 @@ Publishing copies ``tmp/blogs/`` to a public Cloudflare R2 bucket. Read :ref:`de
 
 One-Time Setup
 ------------------------------------------------------------------------------
-1. **Create a bucket** in the Cloudflare dashboard and make it public, either through its ``r2.dev`` subdomain or, better, a custom domain. A public R2 bucket serves objects by exact key only: it cannot be listed.
-2. **Set the non-secret settings** in ``.env.cli``, which is committed:
+1. **Create a bucket** in the Cloudflare dashboard, then make it public under the bucket's **Settings**:
 
-   .. code-block:: bash
+   - **Public Development URL** (``r2.dev``): enable it to get ``pub-<hash>.r2.dev``. Quick for testing, but rate-limited and not meant for production.
+   - **Custom Domains**: connect a domain whose DNS zone is in the same Cloudflare account. Use this for real readers: it gets Cloudflare's cache and security settings.
 
-       UBDEMO_R2_BUCKET_NAME=ubdemo-seed-bucket
-       UBDEMO_R2_DOMAIN_NAME=ubdemo-blogs.example.com
-       UBDEMO_R2_PREFIX_NAME=ubdemo-prefix/blogs
+   Either way, a public R2 bucket serves objects by exact key only: it cannot be listed.
+
+2. **Create an R2 API token** (R2 → Manage API tokens) with **Object Read & Write** on this bucket only. Note its Access Key ID, its Secret Access Key, and the S3 endpoint ``https://<account_id>.r2.cloudflarestorage.com``. Store the three values in ``$HOME/home_secret.toml``.
+
+3. **Fill in the config section of** ``mise.toml``. All configuration lives in ``[env]``, read by :meth:`Config.load() <cookiecutter_pywf_unlisted_blog_demo.config.Config.load>`; there are no ``.env`` files. Non-secret values are written in place; each secret is read with the home-secret-toml CLI, so replace ``PLACEHOLDER`` with that secret's key path:
+
+   .. code-block:: toml
+
+       UBDEMO_R2_BUCKET_NAME = "ubdemo-seed-bucket"
+       UBDEMO_R2_DOMAIN_NAME = "ubdemo-blogs.example.com"   # the r2.dev host or your custom domain
+       UBDEMO_R2_PREFIX_NAME = "ubdemo-prefix/blogs"
+       UBDEMO_R2_ACCESS_KEY = "{{ exec(command='uvx --from home-secret-toml hst get PLACEHOLDER 2>/dev/null || true') }}"
+       UBDEMO_R2_SECRET_KEY = "{{ exec(command='uvx --from home-secret-toml hst get PLACEHOLDER 2>/dev/null || true') }}"
+       UBDEMO_R2_ENDPOINT = "{{ exec(command='uvx --from home-secret-toml hst get PLACEHOLDER 2>/dev/null || true') }}"
 
    Every object goes under ``<prefix>/<blog_id>/`` in the bucket, and every public URL is ``https://<domain>/<prefix>/<blog_id>/index.html``. Changing the domain or prefix later is safe: run ``mise run ubdemo-repair-blog-ids-real-run`` to rewrite every ``本文链接``, then rebuild and publish.
 
-3. **Create an R2 API token** with Object Read & Write on this bucket only, then copy ``.env.secret.example`` to ``.env.secret`` (git-ignored) and fill in:
-
-   .. code-block:: bash
-
-       UBDEMO_R2_ACCESS_KEY=...
-       UBDEMO_R2_SECRET_KEY=...
-       UBDEMO_R2_ENDPOINT=https://<account_id>.r2.cloudflarestorage.com
-
-   mise loads both files into every task. The CLI takes the credentials as explicit ``--access-key``, ``--secret-key`` and ``--endpoint`` arguments, so it is always visible which credentials a command uses.
+   The variables exist only inside mise, so run commands as ``mise run <task>`` or ``mise exec -- .venv/bin/ubdemo ...``. A command that needs a value that is not set stops and names the missing variable. The ``domain``, ``prefix`` and ``bucket`` can also be overridden per command with ``--domain``, ``--prefix`` and ``--bucket``; the credentials cannot, so they never appear on a command line.
 
 4. **The prefix is both the key prefix and the URL path.** ``UBDEMO_R2_PREFIX_NAME`` is used for the bucket keys and for the public links alike, so the public path is exactly the bucket prefix. Choose a prefix you are happy to show in readers' links. Serving a different public path (for example ``/blogs/`` for a bucket prefix ``public-blogs/``) would need a Cloudflare Transform Rule plus a separate URL prefix setting, which this project does not have.
 

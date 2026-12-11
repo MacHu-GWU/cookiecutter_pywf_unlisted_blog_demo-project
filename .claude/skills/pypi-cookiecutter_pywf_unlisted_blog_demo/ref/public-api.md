@@ -225,13 +225,27 @@ The extras are `cached_property` values derived from `path`.
 
 ---
 
-## 6. Defaults and path resolution (used by the CLI)
+## 6. Config and path resolution (used by the CLI)
 
-### `load_r2_bucket(bucket: str | None = None) -> str`
-### `load_r2_domain(domain: str | None = None) -> str`
-### `load_r2_prefix(prefix: str | None = None) -> str`
+### `Config`
 
-Return the explicit value if truthy, else the `EnvVarNameEnum` variable, else raise `ValueError`. Importing the module loads `<package parent>/.env.cli` with python-dotenv if that file exists.
+Frozen dataclass with six `str` fields, default `""`: `r2_bucket_name`, `r2_domain_name`, `r2_prefix_name`, `r2_access_key`, `r2_secret_key`, `r2_endpoint`. Field names equal the `EnvVarNameEnum` member names. The three secrets are excluded from `repr`.
+
+- `Config.load(**overrides: str | None) -> Config`: read each `EnvVarNameEnum` variable from `os.environ`; a non-empty override wins, `None` or `""` falls back to the env var. An unknown field name raises `TypeError`. Missing variables become `""`.
+- `config.require(*fields: str) -> None`: raise `ConfigError` listing the env var name of each empty field.
+- `config.require_link() -> None`: `r2_domain_name` and `r2_prefix_name`, enough to build public links.
+- `config.require_r2() -> None`: all six fields, needed to talk to R2.
+
+```python
+from cookiecutter_pywf_unlisted_blog_demo.api import Config
+
+config = Config.load(r2_bucket_name="my-bucket")  # other fields from env vars
+config.require_r2()
+```
+
+### `ConfigError`
+
+`ValueError` subclass raised by `Config.require*`.
 
 ### `resolve_group_path(raw: str) -> Path`
 ### `resolve_subgroup_path(raw: str) -> Path`

@@ -42,7 +42,6 @@ dependencies = [
     "markdown>=3.6,<4.0", # markdown to HTML
     "pygments>=2.18,<3.0", # code highlighting in rendered pages
     "jinja2>=3.1.6,<4.0.0", # README.md emitter templates
-    "python-dotenv>=1.2.3,<2.0.0", # reads .env.cli outside of mise
 ]
 
 # --- Optional dependencies (extras) ---

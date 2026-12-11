@@ -35,9 +35,8 @@ import fire
 
 from . import api
 from .builder import build_all_blogs
-from .defaults import load_r2_bucket
-from .defaults import load_r2_domain
-from .defaults import load_r2_prefix
+from .config import Config
+from .config import ConfigError
 from .defaults import resolve_blog_path
 from .defaults import resolve_group_path
 from .defaults import resolve_subgroup_path
@@ -83,37 +82,41 @@ def _normalize_str_list(value: str | list | tuple | None) -> list[str] | None:
     return items or None
 
 
-def _build_r2_s3_client(access_key: str, secret_key: str, endpoint: str):
+def _load_config(**overrides: str | None) -> Config:
+    """读取配置; CLI 显式传入的非空参数优先."""
+    return Config.load(**overrides)
+
+
+def _require(config: Config, check) -> None:
+    """调用 ``config`` 的检查方法, 缺值时打印要设置的环境变量并退出."""
+    try:
+        check()
+    except ConfigError as e:
+        print(f"🚨 {e}", file=sys.stderr)
+        sys.exit(1)
+
+
+def _link_config(domain: str | None, prefix: str | None) -> Config:
+    """拼公开链接用的配置: 需要 domain 和 prefix."""
+    config = _load_config(r2_domain_name=domain, r2_prefix_name=prefix)
+    _require(config, config.require_link)
+    return config
+
+
+def _build_r2_s3_client(config: Config):
     """工厂: 构造一个指向 Cloudflare R2 的 S3 client (走 S3 协议).
 
     publish / delete-orphans 的 dry-run 也要读远端对象做比对, 所以同样需要凭据.
-    凭据缺失时直接给出可操作的提示, 而不是 botocore 的 traceback.
     """
-    missing = [
-        name
-        for name, value in [
-            ("--access-key (UBDEMO_R2_ACCESS_KEY)", access_key),
-            ("--secret-key (UBDEMO_R2_SECRET_KEY)", secret_key),
-            ("--endpoint (UBDEMO_R2_ENDPOINT)", endpoint),
-        ]
-        if not value
-    ]
-    if missing:
-        print(
-            "🚨 R2 credentials not set: "
-            + ", ".join(missing)
-            + ". Copy .env.secret.example to .env.secret and fill it in.",
-            file=sys.stderr,
-        )
-        sys.exit(1)
+    _require(config, config.require_r2)
 
     import boto3
 
     return boto3.client(
         "s3",
-        aws_access_key_id=access_key,
-        aws_secret_access_key=secret_key,
-        endpoint_url=endpoint,
+        aws_access_key_id=config.r2_access_key,
+        aws_secret_access_key=config.r2_secret_key,
+        endpoint_url=config.r2_endpoint,
         region_name="auto",
     )
 
@@ -281,15 +284,16 @@ class InitCli:
         初始化 SubGroup 目录的 README.md.
 
         ``path`` 支持绝对路径 / repo 相对路径 (``blogs/...``) / blogs 相对路径.
-        ``domain`` / ``prefix`` 未提供时从环境变量回退.
+        ``domain`` / ``prefix`` 未提供时从配置 (:class:`.config.Config`) 读取.
         """
         dir_path = resolve_subgroup_path(path)
+        config = _link_config(domain, prefix)
         try:
             readme = _init_subgroup(
                 dir_path,
                 h1=dir_path.name,
-                domain=load_r2_domain(domain),
-                prefix=load_r2_prefix(prefix),
+                domain=config.r2_domain_name,
+                prefix=config.r2_prefix_name,
             )
         except FileExistsError as e:
             print(str(e), file=sys.stderr)
@@ -307,16 +311,17 @@ class InitCli:
         初始化 Blog 目录的 README.md.
 
         ``path`` 支持绝对路径 / repo 相对路径 (``blogs/...``) / blogs 相对路径.
-        ``domain`` / ``prefix`` 未提供时从环境变量回退.
+        ``domain`` / ``prefix`` 未提供时从配置 (:class:`.config.Config`) 读取.
         ``author`` 默认 ``UbdemoAuthor``.
         """
         dir_path = resolve_blog_path(path)
+        config = _link_config(domain, prefix)
         try:
             readme = _init_blog(
                 dir_path,
                 h1=dir_path.name,
-                domain=load_r2_domain(domain),
-                prefix=load_r2_prefix(prefix),
+                domain=config.r2_domain_name,
+                prefix=config.r2_prefix_name,
                 author=author,
             )
         except FileExistsError as e:
@@ -360,10 +365,11 @@ class Cli:
         with_index_html: bool = True,
     ) -> None:
         """根据 ``blog_id`` / ``domain`` / ``prefix`` 拼出公开 URL."""
+        config = _link_config(domain, prefix)
         blog_url = build_blog_url(
             blog_id=blog_id,
-            domain=load_r2_domain(domain),
-            prefix=load_r2_prefix(prefix),
+            domain=config.r2_domain_name,
+            prefix=config.r2_prefix_name,
             with_index_html=with_index_html,
         )
         print(blog_url)
@@ -406,10 +412,11 @@ class Cli:
         :param verbose: True 时逐文件打印检测 / 变更过程.
         :param print_json: True 时把最终结果 JSON 打到 stdout (默认).
         """
+        config = _link_config(domain, prefix)
         try:
             report = _repair_blog_ids(
-                domain=load_r2_domain(domain),
-                prefix=load_r2_prefix(prefix),
+                domain=config.r2_domain_name,
+                prefix=config.r2_prefix_name,
                 dir_blogs=Path(dir_blogs) if dir_blogs else None,
                 with_index_html=with_index_html,
                 real_run=real_run,
@@ -592,9 +599,6 @@ class Cli:
 
     def publish(
         self,
-        access_key: str,
-        secret_key: str,
-        endpoint: str,
         bucket: str | None = None,
         prefix: str | None = None,
         domain: str | None = None,
@@ -612,14 +616,19 @@ class Cli:
         :param verbose: True 时逐对象打印 HEAD/PUT 过程到 stderr.
         :param print_json: True 时把最终结果 JSON 打到 stdout (默认).
         """
-        s3_client = _build_r2_s3_client(access_key, secret_key, endpoint)
+        config = _load_config(
+            r2_bucket_name=bucket,
+            r2_prefix_name=prefix,
+            r2_domain_name=domain,
+        )
+        s3_client = _build_r2_s3_client(config)
 
         try:
             report = publish_all_blogs(
                 s3_client=s3_client,
-                bucket=load_r2_bucket(bucket),
-                prefix=load_r2_prefix(prefix),
-                domain=load_r2_domain(domain),
+                bucket=config.r2_bucket_name,
+                prefix=config.r2_prefix_name,
+                domain=config.r2_domain_name,
                 dir_built=Path(dir_built) if dir_built else None,
                 real_run=real_run,
                 verbose=verbose,
@@ -659,9 +668,6 @@ class Cli:
 
     def delete_orphans(
         self,
-        access_key: str,
-        secret_key: str,
-        endpoint: str,
         bucket: str | None = None,
         prefix: str | None = None,
         domain: str | None = None,
@@ -677,14 +683,19 @@ class Cli:
         :param verbose: True 时逐 key 打印.
         :param print_json: True 时把最终结果 JSON 打到 stdout (默认).
         """
-        s3_client = _build_r2_s3_client(access_key, secret_key, endpoint)
+        config = _load_config(
+            r2_bucket_name=bucket,
+            r2_prefix_name=prefix,
+            r2_domain_name=domain,
+        )
+        s3_client = _build_r2_s3_client(config)
 
         try:
             report = delete_r2_orphans(
                 s3_client=s3_client,
-                bucket=load_r2_bucket(bucket),
-                prefix=load_r2_prefix(prefix),
-                domain=load_r2_domain(domain),
+                bucket=config.r2_bucket_name,
+                prefix=config.r2_prefix_name,
+                domain=config.r2_domain_name,
                 dir_built=Path(dir_built) if dir_built else None,
                 real_run=real_run,
                 verbose=verbose,

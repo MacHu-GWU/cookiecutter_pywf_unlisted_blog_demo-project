@@ -8,7 +8,7 @@ Entry point: `ubdemo = "cookiecutter_pywf_unlisted_blog_demo.cli:main"`, a pytho
 - **Names:** fire accepts `repair-blog-ids` or `repair_blog_ids`, and `--real-run` or `--real_run`. Boolean flags: `--real-run` sets `True`, `--noverbose` or `--verbose=False` sets `False`.
 - **Dry-run by default:** every command that changes files or R2 does nothing unless given `--real-run`.
 - **Output:** single values print one line. Batch commands print a JSON report on stdout (`--print-json`, default `True`) and progress logs on stderr (`--verbose`, default `False`), so `ubdemo build 2>/dev/null | jq` works.
-- **Defaults:** `--domain`, `--prefix`, `--bucket` fall back to `UBDEMO_R2_DOMAIN_NAME`, `UBDEMO_R2_PREFIX_NAME`, `UBDEMO_R2_BUCKET_NAME`, also loaded from `.env.cli` next to the package (in a source checkout). The `--dir-blogs` and `--dir-built` defaults are `<repo>/blogs` and `<repo>/tmp/blogs`.
+- **Config:** `--domain`, `--prefix`, `--bucket` override `Config.load()`, which reads `UBDEMO_R2_DOMAIN_NAME`, `UBDEMO_R2_PREFIX_NAME`, `UBDEMO_R2_BUCKET_NAME`. The R2 credentials come only from `UBDEMO_R2_ACCESS_KEY`, `UBDEMO_R2_SECRET_KEY`, `UBDEMO_R2_ENDPOINT`; there are no credential flags. In this repo the variables are set by `mise.toml`, so run through `mise run` or `mise exec --`. A missing value exits `1` and names the variable. The `--dir-blogs` and `--dir-built` defaults are `<repo>/blogs` and `<repo>/tmp/blogs`.
 - **Exit codes:** `0` success; `1` an error (printed as `{"error": ..., "message": ...}` JSON) or a failed `check`; `2` a duplicate `blog_id` (`repair-blog-ids`) or missing build artifacts (`delete-orphans`).
 
 ## Command tree
@@ -195,15 +195,12 @@ JSON: `{"real_run", "built": [{"md_path", "blog_id", "out_dir"}], "skipped": [{"
 $ ubdemo build --real-run --workers=1
 ```
 
-## `publish ACCESS_KEY SECRET_KEY ENDPOINT`
+## `publish`
 
-Sync `tmp/blogs/` to `s3://<bucket>/<prefix>/` on R2. Upload only, never deletes; objects whose ETag equals the local MD5 are skipped. **Contacts R2 even in dry-run** (it lists remote objects), so it needs real credentials. Missing credentials exit `1` with a hint.
+Sync `tmp/blogs/` to `s3://<bucket>/<prefix>/` on R2. Upload only, never deletes; objects whose ETag equals the local MD5 are skipped. **Contacts R2 even in dry-run** (it lists remote objects), so it needs real credentials. Missing config exits `1` and names the variables.
 
 | Arg / flag | Type | Default |
 | :--- | :--- | :--- |
-| `ACCESS_KEY` (`--access-key`) | str | required |
-| `SECRET_KEY` (`--secret-key`) | str | required |
-| `ENDPOINT` (`--endpoint`) | str, `https://<account_id>.r2.cloudflarestorage.com` | required |
 | `--bucket` | str | `$UBDEMO_R2_BUCKET_NAME` |
 | `--prefix` | str | `$UBDEMO_R2_PREFIX_NAME` |
 | `--domain` | str | `$UBDEMO_R2_DOMAIN_NAME` (only for URLs in output) |
@@ -212,20 +209,20 @@ Sync `tmp/blogs/` to `s3://<bucket>/<prefix>/` on R2. Upload only, never deletes
 | `--verbose` | bool | `False` |
 | `--print-json` | bool | `True` |
 
-The credentials have no built-in env fallback; pass them from the environment (`UBDEMO_R2_ACCESS_KEY`, `UBDEMO_R2_SECRET_KEY`, `UBDEMO_R2_ENDPOINT` by convention). JSON: `{"bucket", "prefix", "real_run", "uploaded": [{"local_path", "s3_key", "s3_url", "size", "content_type", "action"}], "skipped": [{"local_path", "s3_key", "s3_url", "etag"}]}`.
+Credentials come from `UBDEMO_R2_ACCESS_KEY`, `UBDEMO_R2_SECRET_KEY`, `UBDEMO_R2_ENDPOINT`. JSON: `{"bucket", "prefix", "real_run", "uploaded": [{"local_path", "s3_key", "s3_url", "size", "content_type", "action"}], "skipped": [{"local_path", "s3_key", "s3_url", "etag"}]}`.
 
 ```console
-$ ubdemo publish --access-key="$UBDEMO_R2_ACCESS_KEY" --secret-key="$UBDEMO_R2_SECRET_KEY" --endpoint="$UBDEMO_R2_ENDPOINT" --verbose --print-json=False
+$ mise exec -- ubdemo publish --verbose --print-json=False
 ```
 
-## `delete-orphans ACCESS_KEY SECRET_KEY ENDPOINT`
+## `delete-orphans`
 
 List (dry-run) or delete (`--real-run`) objects under `<prefix>/` on R2 that no longer exist in `tmp/blogs/`. Refuses with exit `2` if `tmp/blogs/` has no `index.html`, since an empty build would mark the whole bucket as orphans. Same arguments and flags as `publish`. Contacts R2 even in dry-run.
 
 JSON: `{"bucket", "prefix", "real_run", "orphans": [key, ...], "deleted": [key, ...]}`.
 
 ```console
-$ ubdemo delete-orphans --access-key="$UBDEMO_R2_ACCESS_KEY" --secret-key="$UBDEMO_R2_SECRET_KEY" --endpoint="$UBDEMO_R2_ENDPOINT"
+$ mise exec -- ubdemo delete-orphans
 ```
 
 ## Typical pipeline
