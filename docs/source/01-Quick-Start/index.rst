@@ -1,0 +1,86 @@
+.. _quick-start:
+
+Quick Start
+==============================================================================
+This project publishes a set of markdown blogs as static HTML pages to a public Cloudflare R2 bucket. Anyone with the link to one post can open it without logging in, but one link never leads to the other posts. See :ref:`design` for why it works this way.
+
+All commands run through `mise <https://mise.jdx.dev/>`_. Every command that changes a file or the bucket has two forms: the short name is a dry-run that only reports what would happen, and the ``-real-run`` name does the work.
+
+
+Install
+------------------------------------------------------------------------------
+.. code-block:: console
+
+    $ mise run inst
+
+This creates ``.venv/`` and installs the ``ubdemo`` command line tool into ``.venv/bin/``.
+
+
+The Content Tree
+------------------------------------------------------------------------------
+Posts live under ``blogs/`` in three levels:
+
+.. code-block:: text
+
+    blogs/
+    └── <group>/                    # local organization only, never published
+        ├── README.md
+        └── <subgroup>/             # a series: published as one table-of-contents page
+            ├── README.md
+            └── <NN-slug>/          # one post: published as one page
+                ├── README.md
+                └── cover.svg       # images sit next to README.md
+
+- A **group** is a folder for you. It has no ``blog_id``, is never built, and does not list its subgroups.
+- A **subgroup** is a series. It has its own ``blog_id`` and becomes the only shareable collection page: it lists the posts of this subgroup and nothing else.
+- A **blog** is one post. It has its own ``blog_id`` and becomes one page.
+
+The repository ships one example: ``blogs/sample-group/sample-subgroup/01-markdown-rendering-showcase/``. It uses every rendering feature, so building it is the quickest way to see what a page looks like.
+
+
+Your First Post
+------------------------------------------------------------------------------
+Create the folders and their ``README.md`` files with the CLI. Each command assigns a fresh ``blog_id`` and fills in the public link:
+
+.. code-block:: console
+
+    $ .venv/bin/ubdemo init group blogs/my-group
+    $ .venv/bin/ubdemo init subgroup blogs/my-group/my-series
+    $ .venv/bin/ubdemo init blog blogs/my-group/my-series/01-my-first-post
+
+Edit the H1 and write the body (see :ref:`writing-a-blog`), then bring the local files up to date and check them:
+
+.. code-block:: console
+
+    $ mise run ubdemo-repair-blog-ids-real-run      # assign missing blog_id, fix 本文链接
+    $ mise run ubdemo-update-subgroup-real-run      # regenerate each subgroup's 文章目录
+    $ mise run ubdemo-check-all                     # group, subgroup and blog README.md
+    $ mise run ubdemo-check-mermaid                 # mermaid syntax, without a browser
+
+
+Build and Preview
+------------------------------------------------------------------------------
+.. code-block:: console
+
+    $ mise run ubdemo-build-real-run
+
+The build clears ``tmp/blogs/`` and writes one ``tmp/blogs/<blog_id>/index.html`` per subgroup and per blog, with the post's images next to it. ``tmp/blogs/`` is a local mirror of the bucket prefix. Open any ``index.html`` in a browser to check it. Publishing is covered in :ref:`publishing-to-r2`.
+
+
+Useful Read-Only Commands
+------------------------------------------------------------------------------
+.. list-table::
+    :header-rows: 1
+
+    * - Command
+      - What it prints
+    * - ``mise run ubdemo-list-blogs``
+      - every group, subgroup and blog
+    * - ``mise run ubdemo-stats``
+      - blog and subgroup counts per group
+    * - ``.venv/bin/ubdemo log <path>``
+      - the parse status of every field of one ``README.md``, as JSON
+    * - ``.venv/bin/ubdemo new-blog-id``
+      - a fresh random ``blog_id``
+    * - ``mise run ubdemo-generate-index``
+      - a markdown index of every post to ``tmp/blog-index.md`` (local only, never published)

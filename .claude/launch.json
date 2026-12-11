@@ -4,8 +4,20 @@
     {
       "name": "docs-html",
       "runtimeExecutable": "sh",
-      "runtimeArgs": ["-c", "exec .venv/bin/python -m http.server \"${PORT:-8765}\" --directory docs/build/html"],
+      "runtimeArgs": [
+        "-c",
+        "exec .venv/bin/python -m http.server \"${PORT:-8765}\" --directory docs/build/html"
+      ],
       "port": 8765
+    },
+    {
+      "name": "blogs-html",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "exec .venv/bin/python -m http.server \"${PORT:-8766}\" --directory tmp/blogs"
+      ],
+      "port": 8766
     }
   ]
 }

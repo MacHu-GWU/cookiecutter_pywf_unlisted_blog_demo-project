@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="120" viewBox="0 0 320 120">
+  <rect width="320" height="120" fill="#1a73e8"/>
+  <text x="160" y="68" font-family="-apple-system, sans-serif" font-size="22" font-weight="600"
+        text-anchor="middle" fill="#fff">Ubdemo Sample Image</text>
+</svg>

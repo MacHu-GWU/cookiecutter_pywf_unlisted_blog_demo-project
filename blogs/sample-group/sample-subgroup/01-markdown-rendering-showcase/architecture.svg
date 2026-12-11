@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="120" viewBox="0 0 640 120" font-family="-apple-system, sans-serif" font-size="16">
+  <rect width="640" height="120" fill="#f5f7fa"/>
+  <g fill="#1a73e8" stroke="none">
+    <rect x="20" y="40" width="150" height="40" rx="6"/>
+    <rect x="245" y="40" width="150" height="40" rx="6"/>
+    <rect x="470" y="40" width="150" height="40" rx="6"/>
+  </g>
+  <g fill="#fff" text-anchor="middle">
+    <text x="95" y="66">README.md</text>
+    <text x="320" y="66">index.html</text>
+    <text x="545" y="66">R2 bucket</text>
+  </g>
+  <g stroke="#555" stroke-width="2" fill="none">
+    <path d="M170 60 H240 M232 54 L240 60 L232 66"/>
+    <path d="M395 60 H465 M457 54 L465 60 L457 66"/>
+  </g>
+</svg>

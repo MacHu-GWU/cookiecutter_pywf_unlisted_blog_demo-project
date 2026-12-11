@@ -6,7 +6,12 @@ What this library does: see `README.rst`.
 
 Package: `cookiecutter_pywf_unlisted_blog_demo/` (import name `cookiecutter_pywf_unlisted_blog_demo`).
 
-How to maintain this library: the `maintain-cookiecutter_pywf_unlisted_blog_demo-*` skills, once they exist (create them with `pywf-oss-write-maintain-skill`).
+How to maintain this library: load `maintain-cookiecutter_pywf_unlisted_blog_demo-base` (architecture, the unlisted invariants and their tests, renderer, R2 publisher, `ubdemo-` mise tasks). How to use its API: `pypi-cookiecutter_pywf_unlisted_blog_demo`.
+
+The core rule of this library: a single post opens from its own link, but one link never leads to the others. Changes that add a cross-page link, a root page, a sitemap or RSS feed, a group page, or an enumerable R2 key are design changes: ask first.
+
+- Never run a `ubdemo-*-real-run` task that touches R2 (`publish`, `all`, `deploy`, `delete-orphans`): print the command for the user. Local real-runs (`repair-blog-ids`, `update-subgroup`, `build`) are fine.
+- R2 credentials live in git-ignored `.env.secret`; never read or print it.
 
 <!-- END project block -->
 
@@ -49,6 +54,27 @@ This repo follows the pywf open-source Python library template. **Before creatin
 | Upgrade or replace dependencies | `pywf-oss-upgrade-deps` |
 | Install an optional community skill, or catalog one | `pywf-oss-add-community-skill` |
 | Check the repo against the template | `pywf-oss-audit` |
+| Write one blog post | `ubdemo-write-blog` |
+| Plan, write, or revise a series | `ubdemo-plan`, `ubdemo-write`, `ubdemo-revise` |
+| The writing contract for `blogs/` | `ubdemo-blog-standard` |
+| Use the `ubdemo` CLI and `ubdemo-*` tasks | `ubdemo-cli` |
+| Refresh blog_id, links and 文章目录 | `ubdemo-update-index` |
+| Build and publish to R2 | `ubdemo-cloud-maintain` |
+| Make a per-subgroup pointer skill | `ubdemo-init-sg` |
 | Not sure which | `pywf-oss-base` |
 
 <!-- END pywf-oss template block -->
+
+## Current Status
+
+Ported from a private production blog system into this seed on 2026-11-29. Not yet committed (no git write was done). Open items:
+
+- **Not committed.** All changes are in the working tree; see the handoff commands in the porting report.
+- **No real R2 run yet.** `ubdemo-publish` / `ubdemo-delete-orphans` (even dry-run) need a real bucket and `.env.secret`; only the moto tests and a moto-backed dry-run have exercised the publisher.
+- **Not yet parameterized.** The seed values to turn into cookiecutter parameters (CLI name `ubdemo`, task / skill / env prefix `ubdemo-` / `UBDEMO_`, bucket `ubdemo-seed-bucket`, domain `ubdemo-blogs.example.com`, prefix `ubdemo-prefix/blogs`, default author `UbdemoAuthor`, title `Ubdemo Blog`) are declared nowhere in the tpl repo yet.
+- **Coverage is 99%, not 100%.** 14 uncovered lines in builder, emitter, publisher, repair and update_subgroup, carried over from the original.
+- **Model fields lack trailing `#:` comments.** Fields are fenced with `# fmt: off` / `# fmt: on`, but documented in class docstrings instead of per-field comments.
+- **No retired blog_id registry.** By decision; see `maintain-cookiecutter_pywf_unlisted_blog_demo-base` `02-core-invariants.md`.
+- **Public path equals bucket prefix.** A Cloudflare Transform Rule with a separate public prefix is not supported.
+- **Renderer is not CommonMark** (Python-Markdown): nested lists need 4 spaces. markdown-it-py is the candidate if this ever changes; MyST was ruled out.
+- **`ubdemo-check-mermaid` scans git-ignored test output** under `tests/data/emitter/tmp/` too.

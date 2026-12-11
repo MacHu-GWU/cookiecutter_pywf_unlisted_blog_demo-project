@@ -1,0 +1,39 @@
+---
+description: "How publisher.py syncs tmp/blogs/ to Cloudflare R2 with boto3: the MD5 and ETag comparison, single-part uploads, the extension allowlist, the delete-orphans guard, credentials, and how the moto tests mock R2. Read before changing publish or delete-orphans, or when a publisher test fails."
+---
+
+# Publisher and R2
+
+---
+
+## 1. Sync model
+
+- `publisher.publish_all_blogs` lists the remote prefix once, then for each local file compares `hex(MD5(body))` with the remote ETag and uploads only new or changed files. It never deletes.
+- Uploads use `put_object`, which is always single-part, so the ETag equals the MD5. `upload_file` would switch to multipart above 8 MB and break the comparison. `_MAX_OBJECT_BYTES` (5 MB) fails fast on anything larger.
+- Each upload sends `ContentMD5`, so R2 rejects a corrupted body, and a `Content-Type` from `_EXPLICIT_CONTENT_TYPES`, falling back to `mimetypes`.
+- `_iter_local_files` accepts only `dir_built/<blog_id>/<file>` with an extension in `constants.ALLOWED_PUBLIC_FILE_EXTS`. Files at the root and nested directories are ignored. This is part of the key invariant (`02-core-invariants.md`).
+
+---
+
+## 2. Delete orphans
+
+- `publisher.delete_r2_orphans` deletes remote objects under the prefix with no local counterpart, in `DeleteObjects` batches of 1000.
+- **Guard:** if `dir_built` holds no `index.html`, it raises `BuildArtifactsMissingError`; otherwise an unbuilt tree would mark the whole bucket as orphans. Never weaken this guard.
+- Upload and delete are separate commands on purpose, so the two risk levels never share a flag.
+
+---
+
+## 3. Credentials and environment
+
+- `.env.cli` (committed): `UBDEMO_R2_BUCKET_NAME`, `UBDEMO_R2_DOMAIN_NAME`, `UBDEMO_R2_PREFIX_NAME` (`constants.EnvVarNameEnum`).
+- `.env.secret` (git-ignored, from `.env.secret.example`): `UBDEMO_R2_ACCESS_KEY`, `UBDEMO_R2_SECRET_KEY`, `UBDEMO_R2_ENDPOINT`.
+- `mise.toml` `[env] _.file` loads both; a missing `.env.secret` is fine. The CLI takes credentials only as explicit `--access-key`, `--secret-key`, `--endpoint` arguments. `cli._build_r2_s3_client` exits with a message when one is empty: even the dry-runs of publish and delete-orphans read the bucket.
+- The client uses `region_name="auto"` and the account endpoint.
+
+---
+
+## 4. Tests
+
+- `cookiecutter_pywf_unlisted_blog_demo/tests/mock_aws.py`: `BaseMockAwsTest` starts `moto.mock_aws()` in `setup_class`, exposes `cls.s3_client`, and `create_s3_bucket`. Subclass it and create buckets in `setup_class_post_hook`.
+- moto speaks S3, not R2. It does not model R2's "public buckets cannot be listed" rule, so that rule is a bucket configuration fact, not something the tests can check.
+- No test talks to a real bucket. The `*-real-run` publish, all, deploy and delete-orphans tasks change R2 and are run by the user only.

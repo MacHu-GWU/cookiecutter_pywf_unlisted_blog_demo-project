@@ -1,0 +1,714 @@
+# -*- coding: utf-8 -*-
+
+"""
+Unlisted blog 发布系统 CLI.
+
+通过 ``ubdemo <sub-command>`` 调用. 基于 python-fire.
+
+命令分组:
+
+- ``ubdemo list groups|subgroups|blogs`` — 列出目录结构.
+- ``ubdemo check groups|subgroups|blogs`` — 校验 README.md 合规性.
+- ``ubdemo init group|subgroup|blog`` — 初始化 README.md.
+- 其余顶层命令: ``log``, ``build``, ``publish``, ``delete-orphans``,
+  ``repair-blog-ids``, ``update-subgroup``, ``generate-index``,
+  ``new-blog-id``, ``is-valid-blog-id``, ``build-blog-url``.
+
+约定 (设计文档 §11):
+
+- 单值结果直接 print 一行字符串.
+- 复合结果一律 ``json.dumps(..., indent=4, ensure_ascii=False)``, 方便上游
+  程序 / AI 直接 parse.
+- 所有"会改写状态"的动作统一用 ``--real-run`` 布尔 flag, 默认 ``False``
+  即 dry-run. 危险动作必须显式 opt-in.
+- 所有 batch 命令支持 ``--verbose`` (stderr 中间过程) 和
+  ``--print-json`` (stdout 结果 JSON) 两个独立开关.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import fire
+
+from . import api
+from .builder import build_all_blogs
+from .defaults import load_r2_bucket
+from .defaults import load_r2_domain
+from .defaults import load_r2_prefix
+from .defaults import resolve_blog_path
+from .defaults import resolve_group_path
+from .defaults import resolve_subgroup_path
+from .models import BlogDoc
+from .models import Link
+from .parser import parse_blog
+from .paths import path_enum
+from .init import init_blog as _init_blog
+from .init import init_group as _init_group
+from .init import init_subgroup as _init_subgroup
+from .publisher import BuildArtifactsMissingError
+from .publisher import delete_r2_orphans
+from .publisher import publish_all_blogs
+from .repair import DuplicateBlogIdError
+from .repair import repair_blog_ids as _repair_blog_ids
+from .update_subgroup import update_all_subgroups
+from .utils import build_blog_url
+from .utils import is_valid_blog_id
+from .utils import new_blog_id
+
+
+def _print_json(value: dict) -> None:
+    print(json.dumps(value, indent=4, ensure_ascii=False))
+
+
+def _normalize_str_list(value: str | list | tuple | None) -> list[str] | None:
+    """把 fire 传进来的"多值参数"统一成 ``list[str] | None``.
+
+    **Why:** fire 对同一个参数会给出三种形态 —— ``--x a`` 是 str,
+    ``--x a,b`` 是 tuple (它会 literal_eval), ``--x '["a","b"]'`` 是 list.
+    调用方只想拿到一个列表, 归一化放在 CLI 边界这一层.
+
+    空串 / 空列表当作"没传", 返回 None (= 不过滤), 避免把 ``--subgroups ""``
+    理解成"一个都不更新".
+    """
+    if value is None:
+        return None
+    if isinstance(value, (list, tuple)):
+        items = [str(v).strip() for v in value]
+    else:
+        items = [part.strip() for part in str(value).split(",")]
+    items = [i for i in items if i]
+    return items or None
+
+
+def _build_r2_s3_client(access_key: str, secret_key: str, endpoint: str):
+    """工厂: 构造一个指向 Cloudflare R2 的 S3 client (走 S3 协议).
+
+    publish / delete-orphans 的 dry-run 也要读远端对象做比对, 所以同样需要凭据.
+    凭据缺失时直接给出可操作的提示, 而不是 botocore 的 traceback.
+    """
+    missing = [
+        name
+        for name, value in [
+            ("--access-key (UBDEMO_R2_ACCESS_KEY)", access_key),
+            ("--secret-key (UBDEMO_R2_SECRET_KEY)", secret_key),
+            ("--endpoint (UBDEMO_R2_ENDPOINT)", endpoint),
+        ]
+        if not value
+    ]
+    if missing:
+        print(
+            "🚨 R2 credentials not set: "
+            + ", ".join(missing)
+            + ". Copy .env.secret.example to .env.secret and fill it in.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    import boto3
+
+    return boto3.client(
+        "s3",
+        aws_access_key_id=access_key,
+        aws_secret_access_key=secret_key,
+        endpoint_url=endpoint,
+        region_name="auto",
+    )
+
+
+def _blog_doc_to_json(doc: BlogDoc) -> dict:
+    """把 :class:`BlogDoc` 序列化成 CLI 友好的 JSON 结构, 含每字段三态 + 错误."""
+
+    def _field_json(field) -> dict:
+        value = field.value
+        if isinstance(value, Link):
+            value = value.url
+        elif value is not None and not isinstance(value, (str, int, float, bool)):
+            value = value.isoformat() if hasattr(value, "isoformat") else str(value)
+        return {
+            "status": field.status.value,
+            "raw": field.raw,
+            "value": value,
+            "error": field.error,
+        }
+
+    return {
+        "blog_id": _field_json(doc.metadata.blog_id),
+        "h1": _field_json(doc.prop.h1),
+        "topic": _field_json(doc.prop.topic),
+        "author": _field_json(doc.prop.author),
+        "update_at": _field_json(doc.prop.update_at),
+        "link": _field_json(doc.prop.link),
+    }
+
+
+def _print_check_summary(level: str, total: int, errors: int) -> None:
+    if errors == 0:
+        print(f"All {total} {level}(s) passed.")
+    else:
+        print(f"\n{errors}/{total} {level}(s) have issues.")
+        sys.exit(1)
+
+
+# ============================================================================
+# Sub-command group: list
+# ============================================================================
+
+
+class ListCli:
+    """列出 blogs/ 下的目录结构."""
+
+    def groups(self, dir_blogs: str | None = None) -> None:
+        """列出 blogs/ 下所有 Group."""
+        result = api.list_groups(
+            dir_blogs=Path(dir_blogs) if dir_blogs else None,
+            valid_only=False,
+        )
+        result.print()
+
+    def subgroups(self, dir_blogs: str | None = None) -> None:
+        """列出 blogs/ 下所有 SubGroup, 按 Group 分组."""
+        result = api.list_subgroups(
+            dir_blogs=Path(dir_blogs) if dir_blogs else None,
+            valid_only=False,
+        )
+        result.print()
+
+    def blogs(self, dir_blogs: str | None = None) -> None:
+        """列出 blogs/ 下所有 Blog, 按 Group / SubGroup 分组."""
+        result = api.list_blogs(
+            dir_blogs=Path(dir_blogs) if dir_blogs else None,
+            valid_only=False,
+        )
+        result.print()
+
+
+# ============================================================================
+# Sub-command group: check
+# ============================================================================
+
+
+class CheckCli:
+    """校验 README.md 合规性."""
+
+    def groups(self, dir_blogs: str | None = None) -> None:
+        """检查所有 Group 的 README.md 是否合规."""
+        result = api.list_groups(
+            dir_blogs=Path(dir_blogs) if dir_blogs else None,
+            valid_only=False,
+        )
+        errors = 0
+        for i, group in enumerate(result.groups, 1):
+            if api.all_doc_field_valid(group.doc):
+                continue
+            errors += 1
+            problems = api.collect_doc_problems(group.doc)
+            print(f"- [{i}] {group.path}")
+            for p in problems:
+                print(f"       {p}")
+        _print_check_summary("group", len(result.groups), errors)
+
+    def subgroups(self, dir_blogs: str | None = None) -> None:
+        """检查所有 SubGroup 的 README.md 是否合规."""
+        result = api.list_subgroups(
+            dir_blogs=Path(dir_blogs) if dir_blogs else None,
+            valid_only=False,
+        )
+        errors = 0
+        total = 0
+        for group, subgroup in result.flatten():
+            total += 1
+            if api.all_doc_field_valid(subgroup.doc):
+                continue
+            errors += 1
+            problems = api.collect_doc_problems(subgroup.doc)
+            print(f"- [{total}] {subgroup.path}")
+            for p in problems:
+                print(f"       {p}")
+        _print_check_summary("subgroup", total, errors)
+
+    def blogs(self, dir_blogs: str | None = None) -> None:
+        """检查所有 Blog 的 README.md 是否合规."""
+        result = api.list_blogs(
+            dir_blogs=Path(dir_blogs) if dir_blogs else None,
+            valid_only=False,
+        )
+        errors = 0
+        total = 0
+        for group, subgroup, blog in result.flatten():
+            total += 1
+            if api.all_doc_field_valid(blog.doc):
+                continue
+            errors += 1
+            problems = api.collect_doc_problems(blog.doc)
+            print(f"- [{total}] {blog.path}")
+            for p in problems:
+                print(f"       {p}")
+        _print_check_summary("blog", total, errors)
+
+
+# ============================================================================
+# Sub-command group: init
+# ============================================================================
+
+
+class InitCli:
+    """初始化 Group / SubGroup / Blog 的 README.md."""
+
+    def group(self, path: str) -> None:
+        """
+        初始化 Group 目录的 README.md.
+
+        ``path`` 支持绝对路径 / repo 相对路径 (``blogs/...``) / blogs 相对路径.
+        """
+        dir_path = resolve_group_path(path)
+        try:
+            readme = _init_group(dir_path, h1=dir_path.name)
+        except FileExistsError as e:
+            print(str(e), file=sys.stderr)
+            sys.exit(1)
+        print(f"Created: {readme}")
+
+    def subgroup(
+        self,
+        path: str,
+        domain: str | None = None,
+        prefix: str | None = None,
+    ) -> None:
+        """
+        初始化 SubGroup 目录的 README.md.
+
+        ``path`` 支持绝对路径 / repo 相对路径 (``blogs/...``) / blogs 相对路径.
+        ``domain`` / ``prefix`` 未提供时从环境变量回退.
+        """
+        dir_path = resolve_subgroup_path(path)
+        try:
+            readme = _init_subgroup(
+                dir_path,
+                h1=dir_path.name,
+                domain=load_r2_domain(domain),
+                prefix=load_r2_prefix(prefix),
+            )
+        except FileExistsError as e:
+            print(str(e), file=sys.stderr)
+            sys.exit(1)
+        print(f"Created: {readme}")
+
+    def blog(
+        self,
+        path: str,
+        domain: str | None = None,
+        prefix: str | None = None,
+        author: str = "UbdemoAuthor",
+    ) -> None:
+        """
+        初始化 Blog 目录的 README.md.
+
+        ``path`` 支持绝对路径 / repo 相对路径 (``blogs/...``) / blogs 相对路径.
+        ``domain`` / ``prefix`` 未提供时从环境变量回退.
+        ``author`` 默认 ``UbdemoAuthor``.
+        """
+        dir_path = resolve_blog_path(path)
+        try:
+            readme = _init_blog(
+                dir_path,
+                h1=dir_path.name,
+                domain=load_r2_domain(domain),
+                prefix=load_r2_prefix(prefix),
+                author=author,
+            )
+        except FileExistsError as e:
+            print(str(e), file=sys.stderr)
+            sys.exit(1)
+        print(f"Created: {readme}")
+
+
+# ============================================================================
+# Root CLI — 顶层命令 + 子命令组挂载
+# ============================================================================
+
+
+class Cli:
+    """ubdemo 命令行入口."""
+
+    def __init__(self):
+        self.list = ListCli()
+        self.check = CheckCli()
+        self.init = InitCli()
+
+    # ------- pure utility commands -------
+
+    def new_blog_id(self, length: int = api.BLOG_ID_LENGTH) -> None:
+        """随机生成一个 blog_id."""
+        print(new_blog_id(length=length))
+
+    def is_valid_blog_id(
+        self,
+        blog_id: str,
+        length: int = api.BLOG_ID_LENGTH,
+    ) -> None:
+        """校验 ``blog_id`` 是否符合规范 (长度 + charset)."""
+        print(is_valid_blog_id(blog_id, length=length))
+
+    def build_blog_url(
+        self,
+        blog_id: str,
+        domain: str | None = None,
+        prefix: str | None = None,
+        with_index_html: bool = True,
+    ) -> None:
+        """根据 ``blog_id`` / ``domain`` / ``prefix`` 拼出公开 URL."""
+        blog_url = build_blog_url(
+            blog_id=blog_id,
+            domain=load_r2_domain(domain),
+            prefix=load_r2_prefix(prefix),
+            with_index_html=with_index_html,
+        )
+        print(blog_url)
+
+    def log(self, path: str) -> None:
+        """
+        解析一篇博客 ``.md``, 输出每个字段的状态 / raw / value / error.
+
+        基于 parser 的 collect-and-no-throw 模型, 任何文档无论合不合规
+        都返回结果 (除非文件本身读不到).
+        """
+        p = Path(path)
+        try:
+            content = p.read_text(encoding="utf-8")
+        except (FileNotFoundError, OSError) as e:
+            _print_json({"error": type(e).__name__, "message": str(e)})
+            sys.exit(1)
+        doc = parse_blog(content)
+        _print_json(_blog_doc_to_json(doc))
+
+    # ------- repair / update / generate -------
+
+    def repair_blog_ids(
+        self,
+        domain: str | None = None,
+        prefix: str | None = None,
+        dir_blogs: str | None = None,
+        with_index_html: bool = True,
+        real_run: bool = False,
+        verbose: bool = False,
+        print_json: bool = True,
+    ) -> None:
+        """
+        扫 ``blogs/`` 下所有 ``.md``, 修复 ``blog_id`` 与 ``本文链接`` 字段.
+
+        - VALID ``blog_id`` 永不动 (设计 §6 "终身不变").
+        - MISSING / INVALID 批量生成新 ID.
+        - 重复 ``blog_id`` 立即报错, 不写任何文件.
+
+        :param verbose: True 时逐文件打印检测 / 变更过程.
+        :param print_json: True 时把最终结果 JSON 打到 stdout (默认).
+        """
+        try:
+            report = _repair_blog_ids(
+                domain=load_r2_domain(domain),
+                prefix=load_r2_prefix(prefix),
+                dir_blogs=Path(dir_blogs) if dir_blogs else None,
+                with_index_html=with_index_html,
+                real_run=real_run,
+                verbose=verbose,
+            )
+        except DuplicateBlogIdError as e:
+            print(
+                "🚨 Duplicate blog_id detected. Refusing to proceed.",
+                file=sys.stderr,
+            )
+            print(str(e), file=sys.stderr)
+            sys.exit(2)
+        except (FileNotFoundError, OSError) as e:
+            _print_json({"error": type(e).__name__, "message": str(e)})
+            sys.exit(1)
+
+        if print_json:
+            _print_json(
+                {
+                    "real_run": report.real_run,
+                    "to_update": [
+                        {
+                            "path": u.path.absolute().as_uri(),
+                            "level": u.level.value,
+                            "blog_id": (
+                                {"old": u.blog_id.old, "new": u.blog_id.new}
+                                if u.blog_id is not None
+                                else None
+                            ),
+                            "link": (
+                                {"old": u.link.old, "new": u.link.new}
+                                if u.link is not None
+                                else None
+                            ),
+                        }
+                        for u in report.to_update
+                    ],
+                    "summary": {
+                        "in_scope": report.in_scope,
+                        "blog_id_generated": report.blog_id_generated_count(),
+                        "link_updated": report.link_updated_count(),
+                        "unchanged": report.in_scope - len(report.to_update),
+                    },
+                }
+            )
+
+    def update_subgroup(
+        self,
+        dir_blogs: str | None = None,
+        subgroups: str | list | tuple | None = None,
+        real_run: bool = False,
+        verbose: bool = False,
+        print_json: bool = True,
+    ) -> None:
+        """
+        批量更新 SubGroup README.md 的 ``## 文章目录`` section.
+
+        :param subgroups: 只更新指定的 SubGroup, 用 ``<group>/<subgroup>``
+            全名; 多个用逗号分隔. 不传则更新全部.
+            例: ``--subgroups by-topic/sample-roadmap``.
+        :param verbose: True 时逐文件打印中间过程.
+        :param print_json: True 时把最终结果 JSON 打到 stdout (默认).
+        """
+        report = update_all_subgroups(
+            dir_blogs=Path(dir_blogs) if dir_blogs else None,
+            subgroups=_normalize_str_list(subgroups),
+            real_run=real_run,
+            verbose=verbose,
+        )
+        if report.unmatched:
+            print(
+                "⚠️  no such subgroup: " + ", ".join(report.unmatched),
+                file=sys.stderr,
+            )
+        if print_json:
+            _print_json(
+                {
+                    "real_run": report.real_run,
+                    "updated": report.updated_count,
+                    "unchanged": report.unchanged_count,
+                    "unmatched": report.unmatched,
+                    "items": [
+                        {
+                            "path": str(i.path),
+                            "blog_count": i.blog_count,
+                            "changed": i.changed,
+                        }
+                        for i in report.items
+                    ],
+                }
+            )
+
+    def generate_index(
+        self,
+        dir_blogs: str | None = None,
+        out: str = "",
+    ) -> None:
+        """
+        解析所有博文, 摘取 title / topic / link, 生成索引 markdown.
+
+        :param dir_blogs: 博客源目录, 默认 ``PathEnum.dir_blogs``.
+        :param out: 输出 .md 文件路径. 空字符串 (默认) 写到
+            ``tmp/blog-index.md``; ``-`` 打印到 stdout.
+        """
+        result = api.list_blogs(
+            dir_blogs=Path(dir_blogs) if dir_blogs else None,
+            valid_only=False,
+        )
+        lines: list[str] = ["# Blogs Index 索引", ""]
+        count = 0
+        for _group, _subgroup, blog in result.flatten():
+            h1 = blog.doc.prop.h1
+            link = blog.doc.prop.link
+            topic = blog.doc.prop.topic
+            if not (h1.is_valid and link.is_valid):
+                continue
+            count += 1
+            topic_str = topic.value if topic.is_valid else "N/A"
+            lines.append(f"- [{h1.value}]({link.value.url}) | topic: {topic_str}")
+
+        text = "\n".join(lines) + "\n"
+
+        if out == "-":
+            print(text, end="")
+        else:
+            out_path = Path(out) if out else path_enum.path_tmp_blog_index
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            out_path.write_text(text, encoding="utf-8")
+            print(f"Generated {count} entries → {out_path}")
+
+    # ------- build -------
+
+    def build(
+        self,
+        skip_invalid: bool = True,
+        workers: int | None = None,
+        real_run: bool = False,
+        verbose: bool = False,
+        print_json: bool = True,
+    ) -> None:
+        """
+        扫描 ``blogs/`` 并把所有合法博客渲染到 ``tmp/blogs/<blog_id>/`` 下.
+
+        :param skip_invalid: 默认 True, 没有 VALID blog_id 的 blog 静默跳过.
+        :param workers: worker 进程数, 默认 ``os.cpu_count()``. ``1`` 强制串行.
+        :param real_run: 默认 False 即 dry-run. True 才真清产物 + 渲染.
+        :param verbose: True 时把每个文件的扫描 / 跳过 / 渲染过程打到 stderr.
+        :param print_json: True 时把最终结果 JSON 打到 stdout (默认).
+        """
+        try:
+            report = build_all_blogs(
+                workers=workers,
+                skip_invalid=skip_invalid,
+                real_run=real_run,
+                verbose=verbose,
+            )
+        except (FileNotFoundError, ValueError, OSError) as e:
+            _print_json({"error": type(e).__name__, "message": str(e)})
+            sys.exit(1)
+        if print_json:
+            _print_json(
+                {
+                    "real_run": real_run,
+                    "built": [
+                        {
+                            "md_path": str(b.md_path),
+                            "blog_id": b.blog_id,
+                            "out_dir": str(b.out_dir),
+                        }
+                        for b in report.built
+                    ],
+                    "skipped": [
+                        {"md_path": str(s.md_path), "reason": s.reason}
+                        for s in report.skipped
+                    ],
+                }
+            )
+
+    # ------- publish / delete commands -------
+
+    def publish(
+        self,
+        access_key: str,
+        secret_key: str,
+        endpoint: str,
+        bucket: str | None = None,
+        prefix: str | None = None,
+        domain: str | None = None,
+        dir_built: str | None = None,
+        real_run: bool = False,
+        verbose: bool = False,
+        print_json: bool = True,
+    ) -> None:
+        """
+        把 ``tmp/blogs/`` 同步上传到 R2 bucket.
+
+        只上传不删除; 孤儿走 ``delete-orphans``.
+
+        :param domain: 公开域名 (用于日志和 JSON 报告里展示完整 URL).
+        :param verbose: True 时逐对象打印 HEAD/PUT 过程到 stderr.
+        :param print_json: True 时把最终结果 JSON 打到 stdout (默认).
+        """
+        s3_client = _build_r2_s3_client(access_key, secret_key, endpoint)
+
+        try:
+            report = publish_all_blogs(
+                s3_client=s3_client,
+                bucket=load_r2_bucket(bucket),
+                prefix=load_r2_prefix(prefix),
+                domain=load_r2_domain(domain),
+                dir_built=Path(dir_built) if dir_built else None,
+                real_run=real_run,
+                verbose=verbose,
+            )
+        except (FileNotFoundError, NotADirectoryError, ValueError, OSError) as e:
+            _print_json({"error": type(e).__name__, "message": str(e)})
+            sys.exit(1)
+
+        if print_json:
+            _print_json(
+                {
+                    "bucket": report.bucket,
+                    "prefix": report.prefix,
+                    "real_run": report.real_run,
+                    "uploaded": [
+                        {
+                            "local_path": str(u.local_path),
+                            "s3_key": u.s3_key,
+                            "s3_url": u.s3_url,
+                            "size": u.size,
+                            "content_type": u.content_type,
+                            "action": u.action,
+                        }
+                        for u in report.uploaded
+                    ],
+                    "skipped": [
+                        {
+                            "local_path": str(s.local_path),
+                            "s3_key": s.s3_key,
+                            "s3_url": s.s3_url,
+                            "etag": s.etag,
+                        }
+                        for s in report.skipped
+                    ],
+                }
+            )
+
+    def delete_orphans(
+        self,
+        access_key: str,
+        secret_key: str,
+        endpoint: str,
+        bucket: str | None = None,
+        prefix: str | None = None,
+        domain: str | None = None,
+        dir_built: str | None = None,
+        real_run: bool = False,
+        verbose: bool = False,
+        print_json: bool = True,
+    ) -> None:
+        """
+        比对本地 ``tmp/blogs/`` 与 R2 bucket prefix, 列出 / 删除孤儿.
+
+        :param domain: 公开域名 (用于日志展示完整 URL).
+        :param verbose: True 时逐 key 打印.
+        :param print_json: True 时把最终结果 JSON 打到 stdout (默认).
+        """
+        s3_client = _build_r2_s3_client(access_key, secret_key, endpoint)
+
+        try:
+            report = delete_r2_orphans(
+                s3_client=s3_client,
+                bucket=load_r2_bucket(bucket),
+                prefix=load_r2_prefix(prefix),
+                domain=load_r2_domain(domain),
+                dir_built=Path(dir_built) if dir_built else None,
+                real_run=real_run,
+                verbose=verbose,
+            )
+        except BuildArtifactsMissingError as e:
+            print("🚨🚨🚨 REFUSED TO DELETE 🚨🚨🚨", file=sys.stderr)
+            print(str(e), file=sys.stderr)
+            sys.exit(2)
+        except (FileNotFoundError, NotADirectoryError, OSError) as e:
+            _print_json({"error": type(e).__name__, "message": str(e)})
+            sys.exit(1)
+
+        if print_json:
+            _print_json(
+                {
+                    "bucket": report.bucket,
+                    "prefix": report.prefix,
+                    "real_run": report.real_run,
+                    "orphans": report.orphans,
+                    "deleted": report.deleted,
+                }
+            )
+
+
+def main():  # pragma: no cover
+    """Console script entry point."""
+    fire.Fire(Cli)

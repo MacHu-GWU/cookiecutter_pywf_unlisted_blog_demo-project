@@ -8,12 +8,22 @@ PYPI_TOKEN = "{{ exec(command='uvx --from home-secret-toml hst get pypi.accounts
 # Make uv use the mise Python below (first ``python`` on PATH), not a uv-managed one
 # or a global ``~/.config/uv/.python-version`` pin. ``[tools] python`` is the one dev version.
 UV_PYTHON = "python"
+# Blog publishing settings: .env.cli (tracked, no secrets) then .env.secret (git-ignored,
+# R2 credentials, copy it from .env.secret.example). A missing .env.secret is fine:
+# dry-run tasks still work, and real-run publish tasks fail with "not set".
+_.file = [".env.cli", { path = ".env.secret", redact = true }]
 
 [tools]
 python = "3.12" # the dev Python; .readthedocs.yml reads it from here
 uv = "latest"
 claude = "latest"
 pandoc = "3.9" # Use pandoc 3.9 - latest stable major version as of 2026-04
+# Mermaid syntax validation for ``mise run ubdemo-check-mermaid``. mermaid and jsdom are
+# libraries, not CLIs: the task points NODE_PATH at their install prefixes, so there is
+# no browser and no local node_modules. See .mise/mermaid/validate.mjs.
+node = "24"
+"npm:mermaid" = "11.16.1"
+"npm:jsdom" = "30.0.1"
 
 # === Tasks ===
 # Python Environment Management
@@ -122,3 +132,205 @@ depends = ["inst"]
 description = "🔧 Update GitHub repository description and homepage using PyGithub"
 run = ".venv/bin/python .mise/tasks/update-github-metadata.py"
 depends = ["inst"]
+
+# ============================================================
+# Unlisted blog publishing (ubdemo-*)
+#
+# Every task that changes a local file or the R2 bucket comes in two forms:
+# the short name is a dry-run that only reports, and the ``-real-run`` name
+# does the work. The dangerous form is the one that is harder to type.
+# ============================================================
+
+# List: print the blogs/ tree (read-only)
+[tasks.ubdemo-list-groups]
+description = "📂 List all groups"
+run = ".venv/bin/ubdemo list groups"
+
+[tasks.ubdemo-list-subgroups]
+description = "📂 List all subgroups grouped by group"
+run = ".venv/bin/ubdemo list subgroups"
+
+[tasks.ubdemo-list-blogs]
+description = "📂 List all blogs grouped by group/subgroup"
+run = ".venv/bin/ubdemo list blogs"
+
+[tasks.ubdemo-stats]
+description = "📊 Print blog stats: total blog count, per-group blog count, subgroup counts"
+run = ".venv/bin/python .mise/tasks/ubdemo_stats.py"
+
+# Check: README.md compliance, level by level (read-only)
+[tasks.ubdemo-check-groups]
+description = "🔍 Check all group README.md files for completeness"
+run = ".venv/bin/ubdemo check groups"
+
+[tasks.ubdemo-check-subgroups]
+description = "🔍 Check all subgroup README.md files for completeness"
+run = ".venv/bin/ubdemo check subgroups"
+
+[tasks.ubdemo-check-blogs]
+description = "🔍 Check all blog README.md files for completeness"
+run = ".venv/bin/ubdemo check blogs"
+
+[tasks.ubdemo-check-all]
+description = "🔍 Check all groups → subgroups → blogs in order"
+run = """
+mise run ubdemo-check-groups && \
+mise run ubdemo-check-subgroups && \
+mise run ubdemo-check-blogs
+"""
+
+[tasks.ubdemo-check-mermaid]
+description = "🧜 Validate mermaid syntax in all markdown files using the real Mermaid parser (no browser, ~1s)"
+run = ".venv/bin/python .mise/tasks/check_mermaid.py"
+
+# Repair: blog_id + 本文链接 fields (local files)
+[tasks.ubdemo-repair-blog-ids]
+description = "🔎 Dry-run: show which blogs' blog_id / link would be repaired"
+run = """
+.venv/bin/ubdemo repair-blog-ids \
+    --domain="$UBDEMO_R2_DOMAIN_NAME" \
+    --prefix="$UBDEMO_R2_PREFIX_NAME" \
+    --verbose=True \
+    --print-json=False
+"""
+
+[tasks.ubdemo-repair-blog-ids-real-run]
+description = "🛠️ Real run: assign missing/invalid blog_id and update link in all blogs"
+run = """
+.venv/bin/ubdemo repair-blog-ids \
+    --domain="$UBDEMO_R2_DOMAIN_NAME" \
+    --prefix="$UBDEMO_R2_PREFIX_NAME" \
+    --real-run \
+    --verbose=True \
+    --print-json=False
+"""
+
+# Update subgroup 文章目录 (local files)
+[tasks.ubdemo-update-subgroup]
+description = "🔎 Dry-run: show which subgroup 文章目录 would be updated"
+run = """
+.venv/bin/ubdemo update-subgroup \
+    --verbose=True \
+    --print-json=False
+"""
+
+[tasks.ubdemo-update-subgroup-real-run]
+description = "📝 Real run: update all subgroup 文章目录 sections"
+run = """
+.venv/bin/ubdemo update-subgroup \
+    --real-run \
+    --verbose=True \
+    --print-json=False
+"""
+
+# Build: render blogs/ into tmp/blogs/<blog_id>/ (local files)
+[tasks.ubdemo-build]
+description = "🔎 Dry-run build: validate & list blogs that would be rendered, no files written"
+run = """
+.venv/bin/ubdemo build \
+    --verbose=True \
+    --print-json=False
+"""
+
+[tasks.ubdemo-build-real-run]
+description = "🏗️ Real build: clear tmp/blogs/ and render all blogs into <blog_id>/ layout"
+run = """
+.venv/bin/ubdemo build \
+    --real-run \
+    --verbose=True \
+    --print-json=False
+"""
+
+# Publish: upload tmp/blogs/ to R2 (remote, upload only, never deletes)
+[tasks.ubdemo-publish]
+description = "🔎 Dry-run publish: show which objects would be uploaded to R2"
+run = """
+.venv/bin/ubdemo publish \
+    --bucket="$UBDEMO_R2_BUCKET_NAME" \
+    --prefix="$UBDEMO_R2_PREFIX_NAME" \
+    --domain="$UBDEMO_R2_DOMAIN_NAME" \
+    --access-key="$UBDEMO_R2_ACCESS_KEY" \
+    --secret-key="$UBDEMO_R2_SECRET_KEY" \
+    --endpoint="$UBDEMO_R2_ENDPOINT" \
+    --verbose=True \
+    --print-json=False
+"""
+
+[tasks.ubdemo-publish-real-run]
+description = "📤 Real publish: upload tmp/blogs/ to R2 bucket <prefix>/ (non-destructive)"
+run = """
+.venv/bin/ubdemo publish \
+    --bucket="$UBDEMO_R2_BUCKET_NAME" \
+    --prefix="$UBDEMO_R2_PREFIX_NAME" \
+    --domain="$UBDEMO_R2_DOMAIN_NAME" \
+    --access-key="$UBDEMO_R2_ACCESS_KEY" \
+    --secret-key="$UBDEMO_R2_SECRET_KEY" \
+    --endpoint="$UBDEMO_R2_ENDPOINT" \
+    --real-run \
+    --verbose=True \
+    --print-json=False
+"""
+
+# Pipeline: repair → update-subgroup → build → publish, serial, stops at the first failure
+[tasks.ubdemo-all]
+description = "🔎 Dry-run pipeline: repair → update-subgroup → build → publish (all dry-run)"
+run = """
+mise run ubdemo-repair-blog-ids && \
+mise run ubdemo-update-subgroup && \
+mise run ubdemo-build && \
+mise run ubdemo-publish
+"""
+
+[tasks.ubdemo-all-real-run]
+description = "🚀 Real pipeline: repair → update-subgroup → build → publish (writes files and R2)"
+run = """
+mise run ubdemo-repair-blog-ids-real-run && \
+mise run ubdemo-update-subgroup-real-run && \
+mise run ubdemo-build-real-run && \
+mise run ubdemo-publish-real-run
+"""
+
+# Delete orphans: remove R2 objects with no local counterpart (remote, destructive)
+[tasks.ubdemo-delete-orphans]
+description = "🔎 Dry-run delete: list R2 objects that have no local counterpart"
+run = """
+.venv/bin/ubdemo delete-orphans \
+    --bucket="$UBDEMO_R2_BUCKET_NAME" \
+    --prefix="$UBDEMO_R2_PREFIX_NAME" \
+    --domain="$UBDEMO_R2_DOMAIN_NAME" \
+    --access-key="$UBDEMO_R2_ACCESS_KEY" \
+    --secret-key="$UBDEMO_R2_SECRET_KEY" \
+    --endpoint="$UBDEMO_R2_ENDPOINT" \
+    --verbose=True \
+    --print-json=False
+"""
+
+[tasks.ubdemo-delete-orphans-real-run]
+description = "🗑️ Real delete: remove R2 orphan objects (DESTRUCTIVE, requires fresh build)"
+run = """
+.venv/bin/ubdemo delete-orphans \
+    --bucket="$UBDEMO_R2_BUCKET_NAME" \
+    --prefix="$UBDEMO_R2_PREFIX_NAME" \
+    --domain="$UBDEMO_R2_DOMAIN_NAME" \
+    --access-key="$UBDEMO_R2_ACCESS_KEY" \
+    --secret-key="$UBDEMO_R2_SECRET_KEY" \
+    --endpoint="$UBDEMO_R2_ENDPOINT" \
+    --real-run \
+    --verbose=True \
+    --print-json=False
+"""
+
+# Index: write a local markdown index of every blog to tmp/blog-index.md (never published)
+[tasks.ubdemo-generate-index]
+description = "📋 Generate blog index markdown (title/topic/link) to tmp/blog-index.md"
+run = ".venv/bin/ubdemo generate-index"
+
+# Deploy: local repair + update-subgroup, then the full real pipeline.
+# The first two steps run again inside ubdemo-all-real-run on purpose (a second safety net).
+[tasks.ubdemo-deploy-real-run]
+description = "🚀 Real run: repair → update-subgroup → full pipeline (repair → update-subgroup → build → publish)"
+run = """
+mise run ubdemo-repair-blog-ids-real-run && \
+mise run ubdemo-update-subgroup-real-run && \
+mise run ubdemo-all-real-run
+"""

@@ -1,0 +1,24 @@
+{{ data.frontmatter_delimiter }}
+{{ data.metadata_key_blog_id }}: {{ data.blog_id }}
+{{ data.frontmatter_delimiter }}
+
+# {{ data.h1 }}
+{% if data.quote_block %}
+
+{{ data.quote_block }}
+{% endif %}
+{% if data.body %}
+
+{{ data.body }}
+{% endif %}
+{% if data.toc is not none %}
+
+## {{ data.toc_heading }}
+
+{% for entry in data.toc %}
+- [{{ entry.title }}]({{ entry.url }})
+{% endfor %}
+{% if data.toc %}
+
+{% endif %}
+{% endif %}

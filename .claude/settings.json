@@ -3,6 +3,12 @@
     "permissions": {
         "defaultMode": "auto",
         "deny": [
+            "Bash(mise run ubdemo-publish-real-run*)",
+            "Bash(mise run ubdemo-all-real-run*)",
+            "Bash(mise run ubdemo-deploy-real-run*)",
+            "Bash(mise run ubdemo-delete-orphans-real-run*)",
+            "Bash(*ubdemo publish*--real-run*)",
+            "Bash(*ubdemo delete-orphans*--real-run*)"
         ],
         "allow": [
             "Read(========== Read Section ==========)",
