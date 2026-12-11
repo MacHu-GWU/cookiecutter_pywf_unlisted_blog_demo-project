@@ -1,0 +1,13 @@
+# 博客索引
+
+> 由 `ulblog build` 生成, 不要手改. 只在本地, 不发布.
+
+- 正文 (markdown 原文): https://pub-ceaf5cb1f87b4ecc9f494bc860cdc58f.r2.dev/blogs/<blog_id>/index.md
+- 网页: https://pub-ceaf5cb1f87b4ecc9f494bc860cdc58f.r2.dev/blogs/<blog_id>/index.html
+
+每行一项: `- <blog_id> <标题> | <description>`.
+
+本文件列出全部系列 (subgroup), 每个系列的文章缩进在它下面.
+
+- FuGJGUQsbWRiHawb 示例主题一 | 一个只有一篇文章的示例系列, 用来演示 subgroup 合集页的样子.
+    - KiD5drreWe3gqKtd 示例文章一: Markdown 渲染特性一览 | 用一篇短文覆盖渲染器支持的所有 Markdown 特性, 构建之后打开就能目检排版.

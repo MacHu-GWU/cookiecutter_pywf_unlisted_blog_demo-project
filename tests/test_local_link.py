@@ -137,7 +137,7 @@ class TestSyncLocalLink:
 
 class TestToolsKeepTheLine:
     def test_parse_and_emit_round_trip(self):
-        """repair / update-subgroup / migrate write back through the emitter."""
+        """repair / update-subgroup write back through the emitter."""
         text = set_local_link(
             FRONT.replace("---\n\n", 'description: "d"\n---\n\n', 1) + "# T\n\nBody.\n",
             URL,

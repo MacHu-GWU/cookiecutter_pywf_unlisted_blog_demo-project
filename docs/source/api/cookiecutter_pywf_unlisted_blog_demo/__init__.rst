@@ -18,9 +18,9 @@ sub packages and modules
     defaults <defaults>
     emitter <emitter>
     init <init>
+    llms_txt <llms_txt>
     local_link <local_link>
     logger <logger>
-    migrate <migrate>
     models <models>
     page <page>
     parser <parser>

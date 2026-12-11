@@ -125,18 +125,6 @@ Never write these in ``README.md``; the build generates them from the front matt
 Next to each ``index.html`` the build also publishes ``index.md``, a copy of ``README.md`` without the local link line. Chatbots and agents read it instead of the HTML. Nothing else ending in ``.md`` is ever published, so planning notes such as ``_plan.md`` stay on your machine.
 
 
-Moving From the Old Format
-------------------------------------------------------------------------------
-Earlier versions kept the metadata in a blockquote under the H1 (``> - **主题**: ...``, ``> - **作者**: ...``, ``> - **更新时间**: ...``, ``> - **本文链接**: ...``). Convert such files once:
-
-.. code-block:: console
-
-    $ mise run ulblog-migrate-metadata              # list the files still in the old format
-    $ mise run ulblog-migrate-metadata-real-run     # convert them
-
-主题 becomes ``description``, 作者 becomes ``author``, 更新时间 fills both ``created_at`` and ``updated_at``, and 本文链接 is dropped. A subgroup's old hand-written AI reading line above ``## 文章目录`` is dropped too. Files already in the new format are left alone, so running it twice is safe.
-
-
 Links Between Posts
 ------------------------------------------------------------------------------
 The system never adds a link from one post to another: a post page links only to itself, and a subgroup page lists only its own posts. As a rule, do not hand-write links to other posts either, because each one lets a reader walk from one link to the next. It is a guideline, not a check: an occasional link to a related post is fine when it helps the reader.

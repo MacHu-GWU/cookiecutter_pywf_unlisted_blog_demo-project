@@ -1,6 +1,6 @@
 ---
 name: pypi-cookiecutter_pywf_unlisted_blog_demo
-description: "Python library cookiecutter_pywf_unlisted_blog_demo (v0.1.1) and its ulblog CLI: publish markdown blogs (group / subgroup / blog) as unlisted static pages to a public Cloudflare R2 bucket, each under an unguessable 16-character blog_id. Public API: parse_blog, emit_blog, list_blogs, init_blog, repair_blog_ids, update_all_subgroups, migrate_metadata, render_markdown_to_html, build_all_blogs, sync_local_link, publish_all_blogs, delete_r2_orphans, new_blog_id, build_blog_url, build_blog_md_url."
+description: "Python library cookiecutter_pywf_unlisted_blog_demo (v0.1.1) and its ulblog CLI: publish markdown blogs (group / subgroup / blog) as unlisted static pages to a public Cloudflare R2 bucket, each under an unguessable 16-character blog_id. Public API: parse_blog, emit_blog, list_blogs, init_blog, repair_blog_ids, update_all_subgroups, render_markdown_to_html, build_all_blogs, sync_local_link, write_llms_txt, publish_all_blogs, delete_r2_orphans, new_blog_id, build_blog_url, build_blog_md_url."
 ---
 
 # cookiecutter_pywf_unlisted_blog_demo (v0.1.1)
@@ -75,19 +75,19 @@ Create (`init.py`), each raises `FileExistsError` if `README.md` exists:
 - `init_group(dir_path: Path, h1: str) -> Path`
 - `init_subgroup(dir_path, h1, description="") -> Path`, `init_blog(dir_path, h1, author, description="") -> Path`: front matter with a new `blog_id`, today as `created_at` and `updated_at`; empty `description` is written as `""` (INVALID until filled).
 
-Repair, TOC, migration (`repair.py`, `update_subgroup.py`, `migrate.py`):
+Repair and TOC (`repair.py`, `update_subgroup.py`):
 - `repair_blog_ids(dir_blogs=None, real_run=False, verbose=False) -> RepairReport`: assigns IDs to MISSING/INVALID only, touches nothing else; raises `DuplicateBlogIdError(ValueError)`.
 - `RepairReport(real_run, in_scope, to_update: list[DocUpdate], unreadable: list[Path])`: `.blog_id_generated_count()`. `DocUpdate(path, level: DocLevelEnum, blog_id: FieldChange)`; `FieldChange(old, new)`; `DocLevelEnum`: `subgroup`, `blog`.
 - `update_all_subgroups(domain, prefix, dir_blogs=None, subgroups=None, real_run=False, verbose=False) -> SubGroupUpdateReport`: regenerates each `## 文章目录`, links from `build_blog_url`.
 - `select_toc_blogs(blogs) -> list`: the scanner `Blog`s with VALID `blog_id` and `h1`; shared by the TOC and the subgroup AI reader prompt.
 - `SubGroupUpdateReport(real_run, items, unmatched, unreadable)`: `.updated_count`, `.unchanged_count`. `SubGroupUpdateItem(path, blog_count, changed)`.
-- `migrate_metadata(dir_blogs=None, real_run=False, verbose=False) -> MigrateReport`, `migrate_text(text, level: MigrateLevelEnum) -> str | None`: one-time move of the old `> - **主题**` / `作者` / `更新时间` / `本文链接` blockquote into the front matter; idempotent. `MigrateReport(real_run, scanned, migrated: list[MigrateItem])`, `MigrateItem(path, level)`, `LegacyQuoteKeyEnum`.
 
 Render and build (`renderer.py`, `builder.py`):
 - `strip_frontmatter(content) -> str`, `render_markdown_to_html(content, title=None, header_html="", head_html="") -> str`: full HTML page, H2-only TOC, Pygments, mermaid; `header_html` goes right after the first `</h1>`.
 - Page header (`page.py`): `PageKindEnum` (`blog`, `subgroup`), `PageSpec(kind, blog_id, page_url, md_url, ai_reader_url, title, description, author, created_at, updated_at)`, `render_page_header_html(spec) -> str`, `render_share_text(spec) -> str`, `render_head_html(spec) -> str`.
 - AI reader (`ai_reader.py`): `build_deeplink(prompt)`, `build_blog_prompt(md_url)`, `build_subgroup_prompt(articles: list[Link])`, `build_blog_ai_reader_url(md_url)`, `build_subgroup_ai_reader_url(articles)`, all `-> str`.
 - `is_copyable_asset(path: Path) -> bool`
+- Local search index (`llms_txt.py`): `write_llms_txt(domain, prefix, dir_blogs, dir_out=None, real_run=True) -> list[Path]` writes `llms.txt` (subgroups) and `llms-full.txt` (subgroups and posts) into `default_dir_llms_txt(dir_blogs)` = `<dir_blogs>/../.claude/skills/ulblog-search/`, never published; `render_llms_txt(subgroups, domain, prefix, full) -> str`; `LLMS_TXT_FILENAME`, `LLMS_FULL_TXT_FILENAME`, `LLMS_TXT_SKILL_NAME`. `build_all_blogs` calls it (`dir_llms_txt=`; `BuildReport.llms_txt_updated`).
 - `build_one_blog(md_path, spec: PageSpec, dir_built_root) -> BuiltBlog`: writes `index.html`, `index.md`, assets.
 - `build_all_blogs(domain, prefix, dir_blogs=None, dir_built=None, workers=None, skip_invalid=True, real_run=False, verbose=False) -> BuildReport`: real run wipes `dir_built` first; duplicate IDs raise `ValueError`.
 - `BuildReport(built: list[BuiltBlog], skipped: list[SkippedBlog])`, `BuiltBlog(md_path, blog_id, out_dir)`, `SkippedBlog(md_path, reason)`.

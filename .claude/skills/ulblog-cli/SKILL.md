@@ -1,6 +1,6 @@
 ---
 name: ulblog-cli
-description: "ulblog CLI 与 ulblog-* mise 任务的使用指南。当需要列出博客结构、校验 README、初始化 README、补 blog_id、重算文章目录、把旧格式 README 迁移到 front matter、生成索引、构建或发布博客时使用。"
+description: "ulblog CLI 与 ulblog-* mise 任务的使用指南。当需要列出博客结构、校验 README、初始化 README、补 blog_id、重算文章目录、构建（顺带生成 ulblog-search 的 llms.txt）或发布博客时使用。"
 allowed-tools: Bash, Read
 ---
 
@@ -25,7 +25,7 @@ CLI 入口：`.venv/bin/ulblog`。日常操作优先用 `mise run ulblog-*` 任�
 
 这些变量只在 mise 环境里存在, 所以用 `mise run <task>` 或 `mise exec -- .venv/bin/ulblog ...`。`--bucket`、`--domain`、`--prefix` 可以按命令覆盖; 凭证没有命令行参数。缺值时命令会报出缺的变量名并退出。**永远不要 echo 或打印凭证的值**, 也不要读 `$HOME/home_secret.toml`。
 
-公开 URL 的形状是 `https://<domain>/<prefix>/<blog_id>/index.html`，旁边的 markdown 原文是 `.../<blog_id>/index.md`。`update-subgroup`、`build`、`generate-index`、`build-blog-url` 都按 `blog_id` 加 domain / prefix 现算链接，所以这几个命令要在 mise 环境里跑。README 里 H1 正下方的本地链接行（`🔗 <url> <!-- local-link -->`）只是给本地看的副本，由 `build`（real-run）在渲染前写入并按当前配置刷新，发布时会被去掉；dry-run 只在 JSON 的 `link_updated` 里列出会改的文件。一次性配置见 `docs/source/03-Publishing-To-R2/index.rst`。
+公开 URL 的形状是 `https://<domain>/<prefix>/<blog_id>/index.html`，旁边的 markdown 原文是 `.../<blog_id>/index.md`。`update-subgroup`、`build`、`build-blog-url` 都按 `blog_id` 加 domain / prefix 现算链接，所以这几个命令要在 mise 环境里跑。README 里 H1 正下方的本地链接行（`🔗 <url> <!-- local-link -->`）只是给本地看的副本，由 `build`（real-run）在渲染前写入并按当前配置刷新，发布时会被去掉；dry-run 只在 JSON 的 `link_updated` 里列出会改的文件。一次性配置见 `docs/source/03-Publishing-To-R2/index.rst`。
 
 ## 列出与统计
 
@@ -87,23 +87,6 @@ mise exec -- .venv/bin/ulblog update-subgroup --subgroups sample-group/sample-su
 
 扫描每个 subgroup 下的博文，按目录名顺序重写 `## 文章目录`，每条链接由博文的 `blog_id` 加配置里的 domain / prefix 算出（`--domain`、`--prefix` 可覆盖）。`blog_id` 或 H1 不合法的博文不进目录，所以**先 repair 再 update-subgroup**，顺序不能反。subgroup 页的 AI 伴读提示词在 build 时按同一套规则选篇，和文章目录始终一致。
 
-## 把旧格式 README 迁移到 front matter
-
-```bash
-mise run ulblog-migrate-metadata             # dry-run，列出还在用旧 blockquote 的 README
-mise run ulblog-migrate-metadata-real-run    # 真正改写（只改本地文件）
-```
-
-一次性转换：把 H1 下旧的 `主题` / `作者` / `更新时间` blockquote 搬进 front matter（`description` / `author` / `created_at` + `updated_at`），丢掉旧的 `本文链接`，subgroup 上旧的手写「让 AI 带你读完这个系列」那行也删掉。front matter 里已有的值优先。可以重复跑，新格式的文件不动。
-
-## 生成博客索引
-
-```bash
-mise run ulblog-generate-index                   # 写到 tmp/blog-index.md
-mise exec -- .venv/bin/ulblog generate-index --out=-          # 打到 stdout
-mise exec -- .venv/bin/ulblog generate-index --out=my-index.md
-```
-
 ## 构建 HTML
 
 ```bash
@@ -119,6 +102,8 @@ build 需要 domain / prefix（来自配置，`--domain`、`--prefix` 可覆盖�
 - 同目录的资源文件（图片、`.py`、`*-viz.html`）。`_plan.md` 和其他 `.md` 永远不拷贝。
 
 只要 `blog_id` VALID 就会构建，其他字段不合法时页面上省略对应部分；字段合规由 `check` 管。
+
+build 还会把 `llms.txt`（每个系列一行）和 `llms-full.txt`（系列加下面的每篇）写进 `.claude/skills/ulblog-search/`，给 `/ulblog-search` 查资料用。每行是 `- <blog_id> <标题> | <description>`，地址模板只在文件开头写一次。这两个文件列出了全部文章，**只留在本地，永远不上 R2**，也不要手改。内容没变就不重写；dry-run 只在 JSON 的 `llms_txt_updated` 里列出会改的文件。
 
 ## 发布到 R2（会改外部服务）
 

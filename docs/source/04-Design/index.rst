@@ -80,7 +80,7 @@ Images are files: they go in the post's folder and are copied to its ``<blog_id>
 
 Where the Index Lives
 ------------------------------------------------------------------------------
-The author needs a full index: how many posts, which series, what is published. That index must never be in the bucket, because it is exactly the systematic entry point the design avoids. It stays local: ``README.md`` files in the repository, and ``mise run ulblog-generate-index``, which writes ``tmp/blog-index.md``. If one reader needs a curated bundle, make a subgroup for it: its page has its own unguessable ``blog_id`` and lists only the chosen posts.
+The author needs a full index: how many posts, which series, what is published. That index must never be in the bucket, because it is exactly the systematic entry point the design avoids. It stays local: ``README.md`` files in the repository, and the ``llms.txt`` and ``llms-full.txt`` that every build writes into the ``ulblog-search`` skill folder (``.claude/skills/ulblog-search/``), so an agent can search the posts without the bucket ever holding a list of them. If one reader needs a curated bundle, make a subgroup for it: its page has its own unguessable ``blog_id`` and lists only the chosen posts.
 
 
 Terms

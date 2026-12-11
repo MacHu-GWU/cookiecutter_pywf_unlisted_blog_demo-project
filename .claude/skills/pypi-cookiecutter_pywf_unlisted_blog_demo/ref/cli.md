@@ -9,7 +9,7 @@ Entry point: `ulblog = "cookiecutter_pywf_unlisted_blog_demo.cli:main"`, a pytho
 - **Dry-run by default:** every command that changes files or R2 does nothing unless given `--real-run`.
 - **Output:** single values print one line. Batch commands print a JSON report on stdout (`--print-json`, default `True`) and progress logs on stderr (`--verbose`, default `False`), so `ulblog build 2>/dev/null | jq` works.
 - **Config:** `--domain`, `--prefix`, `--bucket` override `Config.load()`, which reads `ULBLOG_R2_DOMAIN_NAME`, `ULBLOG_R2_PREFIX_NAME`, `ULBLOG_R2_BUCKET_NAME`. The R2 credentials come only from `ULBLOG_R2_ACCESS_KEY`, `ULBLOG_R2_SECRET_KEY`, `ULBLOG_R2_ENDPOINT`; there are no credential flags. In this repo the variables are set by `mise.toml`, so run through `mise run` or `mise exec --`. A missing value exits `1` and names the variable. The `--dir-blogs` and `--dir-built` defaults are `<repo>/blogs` and `<repo>/tmp/blogs`.
-- **Links are computed:** `update-subgroup`, `generate-index`, `build`, and `build-blog-url` need domain and prefix (flag or env); `init`, `repair-blog-ids`, `migrate-metadata`, `check`, `list`, `log` do not.
+- **Links are computed:** `update-subgroup`, `build`, and `build-blog-url` need domain and prefix (flag or env); `init`, `repair-blog-ids`, `check`, `list`, `log` do not.
 - **Exit codes:** `0` success; `1` an error (printed as `{"error": ..., "message": ...}` JSON) or a failed `check`; `2` a duplicate `blog_id` (`repair-blog-ids`) or missing build artifacts (`delete-orphans`).
 
 ## Command tree
@@ -20,7 +20,7 @@ ulblog
 ├── check     groups | subgroups | blogs
 ├── init      group | subgroup | blog
 ├── new-blog-id        is-valid-blog-id     build-blog-url      log
-├── repair-blog-ids    update-subgroup      generate-index      migrate-metadata
+├── repair-blog-ids    update-subgroup
 ├── build
 └── publish            delete-orphans       (contact Cloudflare R2)
 ```
@@ -163,42 +163,9 @@ Names that match nothing are printed to stderr and listed in `unmatched`. JSON: 
 $ ulblog update-subgroup --subgroups=sample-group/sample-subgroup --real-run
 ```
 
-## `generate-index`
-
-Write a local markdown index, one line per blog with a VALID H1 and `blog_id`: `- [title](url) | description: ...` (`N/A` when not VALID). Never published.
-
-| Flag | Type | Default |
-| :--- | :--- | :--- |
-| `--domain` | str | `$ULBLOG_R2_DOMAIN_NAME` |
-| `--prefix` | str | `$ULBLOG_R2_PREFIX_NAME` |
-| `--dir-blogs` | str | `None` |
-| `--out` | str | `""` (writes `<repo>/tmp/blog-index.md`); `-` prints to stdout |
-
-```console
-$ ulblog generate-index --out=-
-```
-
-## `migrate-metadata`
-
-One-time conversion of old-format READMEs: the blockquote under the H1 (`> - **主题**`, `> - **作者**`, `> - **更新时间**`, `> - **本文链接**`) moves into the front matter as `description`, `author`, `created_at` + `updated_at`; 本文链接 is dropped, and so is a subgroup's old hand-written AI reading line above `## 文章目录`. Files already in the new format are left alone, so it is safe to rerun.
-
-| Flag | Type | Default |
-| :--- | :--- | :--- |
-| `--dir-blogs` | str | `None` |
-| `--real-run` | bool | `False` |
-| `--verbose` | bool | `False` |
-| `--print-json` | bool | `True` |
-
-JSON: `{"real_run", "scanned", "migrated": [{"path", "level"}]}`.
-
-```console
-$ ulblog migrate-metadata --verbose      # dry-run: list READMEs still in the old format
-$ ulblog migrate-metadata --real-run
-```
-
 ## `build`
 
-Render every subgroup and blog with a VALID `blog_id` to `<repo>/tmp/blogs/<blog_id>/`: `index.html` (with the generated page header and AI reader link after the H1), `index.md` (the README minus its local link line; the build first writes that line into each source README), plus copied assets. `_plan.md` and other `.md` files are never copied. A real run deletes `tmp/blogs/` first. A duplicate ID, or an invalid one with `--skip-invalid=False`, exits `1`. Source and output dirs are not configurable here (use the Python API).
+Render every subgroup and blog with a VALID `blog_id` to `<repo>/tmp/blogs/<blog_id>/`: `index.html` (with the generated page header and AI reader link after the H1), `index.md` (the README minus its local link line; the build first writes that line into each source README), plus copied assets. `_plan.md` and other `.md` files are never copied. It also writes the local `llms.txt` and `llms-full.txt` of the `ulblog-search` skill (`<repo>/.claude/skills/ulblog-search/`, never published). A real run deletes `tmp/blogs/` first. A duplicate ID, or an invalid one with `--skip-invalid=False`, exits `1`. Source and output dirs are not configurable here (use the Python API).
 
 | Flag | Type | Default |
 | :--- | :--- | :--- |
@@ -210,7 +177,7 @@ Render every subgroup and blog with a VALID `blog_id` to `<repo>/tmp/blogs/<blog
 | `--verbose` | bool | `False` |
 | `--print-json` | bool | `True` |
 
-JSON: `{"real_run", "built": [{"md_path", "blog_id", "out_dir"}], "skipped": [{"md_path", "reason"}]}`.
+JSON: `{"real_run", "built": [{"md_path", "blog_id", "out_dir"}], "skipped": [{"md_path", "reason"}], "link_updated": [...], "llms_txt_updated": [...]}`.
 
 ```console
 $ ulblog build --real-run --workers=1
@@ -249,7 +216,6 @@ $ mise exec -- ulblog delete-orphans
 ## Typical pipeline
 
 ```console
-$ ulblog migrate-metadata --real-run       # once, only if old-format READMEs remain
 $ ulblog repair-blog-ids --real-run
 $ mise exec -- ulblog update-subgroup --real-run
 $ mise exec -- ulblog build --real-run

@@ -302,7 +302,9 @@ class TestRealRun:
             if skipped.md_path.is_file():
                 text = skipped.md_path.read_text(encoding="utf-8")
                 assert LOCAL_LINK_MARKER not in text
-        assert build_all_blogs(**kwargs).link_updated == []
+        second = build_all_blogs(**kwargs)
+        assert second.link_updated == []
+        assert second.llms_txt_updated == []
 
     def test_dry_run_lists_link_updates_without_writing(self, tmp_path):
         src = _copy_test_blogs(tmp_path)
@@ -316,6 +318,31 @@ class TestRealRun:
         )
         assert sorted(report.link_updated) == sorted(b.md_path for b in report.built)
         assert {p: p.read_bytes() for p in src.rglob("README.md")} == before
+        assert len(report.llms_txt_updated) == 2
+        assert not any(p.exists() for p in report.llms_txt_updated)
+
+    def test_real_run_writes_llms_txt_outside_the_build_output(self, tmp_path):
+        """llms.txt lists every page, so it goes to the skill folder, never to R2."""
+        src = _copy_test_blogs(tmp_path)
+        out = tmp_path / "out"
+        skill = tmp_path / "skill"
+        report = build_all_blogs(
+            domain=DOMAIN,
+            prefix=PREFIX,
+            dir_blogs=src,
+            dir_built=out,
+            workers=1,
+            real_run=True,
+            dir_llms_txt=skill,
+        )
+        assert report.llms_txt_updated == [
+            skill / "llms.txt",
+            skill / "llms-full.txt",
+        ]
+        full = (skill / "llms-full.txt").read_text(encoding="utf-8")
+        for b in report.built:
+            assert f"- {b.blog_id} " in full
+        assert not list(out.rglob("llms*.txt"))
 
     def test_real_run_builds_subgroup_index_pages(self, tmp_path):
         """A SubGroup README is the series index page, rendered like a post."""

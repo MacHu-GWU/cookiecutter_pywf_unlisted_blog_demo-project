@@ -82,5 +82,3 @@ Useful Read-Only Commands
       - the parse status of every field of one ``README.md``, as JSON
     * - ``.venv/bin/ulblog new-blog-id``
       - a fresh random ``blog_id``
-    * - ``mise run ulblog-generate-index``
-      - a markdown index of every post to ``tmp/blog-index.md`` (local only, never published)

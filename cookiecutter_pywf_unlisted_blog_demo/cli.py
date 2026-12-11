@@ -44,11 +44,9 @@ from .defaults import resolve_subgroup_path
 from .models import BlogDoc
 from .models import Link
 from .parser import parse_blog
-from .paths import path_enum
 from .init import init_blog as _init_blog
 from .init import init_group as _init_group
 from .init import init_subgroup as _init_subgroup
-from .migrate import migrate_metadata
 from .publisher import BuildArtifactsMissingError
 from .publisher import delete_r2_orphans
 from .publisher import publish_all_blogs
@@ -531,89 +529,6 @@ class Cli:
                 }
             )
 
-    def generate_index(
-        self,
-        domain: str | None = None,
-        prefix: str | None = None,
-        dir_blogs: str | None = None,
-        out: str = "",
-    ) -> None:
-        """
-        Parse all posts and write a local index markdown: title, link, description.
-
-        :param dir_blogs: Blog source folder, ``PathEnum.dir_blogs`` by default.
-        :param out: Output .md file path. An empty string (the default) writes to
-            ``tmp/blog-index.md``; ``-`` prints to stdout.
-        """
-        config = _link_config(domain, prefix)
-        result = api.list_blogs(
-            dir_blogs=Path(dir_blogs) if dir_blogs else None,
-            valid_only=False,
-        )
-        lines: list[str] = ["# Blogs Index", ""]
-        count = 0
-        for _group, _subgroup, blog in result.flatten():
-            h1 = blog.doc.prop.h1
-            blog_id = blog.doc.metadata.blog_id
-            description = blog.doc.metadata.description
-            if not (h1.is_valid and blog_id.is_valid):
-                continue
-            count += 1
-            url = build_blog_url(
-                blog_id=blog_id.value,
-                domain=config.r2_domain_name,
-                prefix=config.r2_prefix_name,
-            )
-            description_str = description.value if description.is_valid else "N/A"
-            lines.append(f"- [{h1.value}]({url}) | description: {description_str}")
-
-        text = "\n".join(lines) + "\n"
-
-        if out == "-":
-            print(text, end="")
-        else:
-            out_path = Path(out) if out else path_enum.path_tmp_blog_index
-            out_path.parent.mkdir(parents=True, exist_ok=True)
-            out_path.write_text(text, encoding="utf-8")
-            print(f"Generated {count} entries → {out_path}")
-
-    def migrate_metadata(
-        self,
-        dir_blogs: str | None = None,
-        real_run: bool = False,
-        verbose: bool = False,
-        print_json: bool = True,
-    ) -> None:
-        """
-        Move the old metadata blockquote (主题 / 作者 / 更新时间 / 本文链接) of
-        every subgroup and blog README into the YAML front matter. Files
-        already in the new format are left alone.
-
-        :param real_run: False by default, meaning dry-run.
-        :param verbose: If True, print each file to stderr.
-        :param print_json: If True (the default), print the result JSON to stdout.
-        """
-        try:
-            report = migrate_metadata(
-                dir_blogs=Path(dir_blogs) if dir_blogs else None,
-                real_run=real_run,
-                verbose=verbose,
-            )
-        except (FileNotFoundError, OSError) as e:
-            _print_json({"error": type(e).__name__, "message": str(e)})
-            sys.exit(1)
-        if print_json:
-            _print_json(
-                {
-                    "real_run": report.real_run,
-                    "scanned": report.scanned,
-                    "migrated": [
-                        {"path": str(i.path), "level": i.level.value}
-                        for i in report.migrated
-                    ],
-                }
-            )
-
     # ------- build -------
 
     def build(
@@ -669,6 +584,7 @@ class Cli:
                         for s in report.skipped
                     ],
                     "link_updated": [str(p) for p in report.link_updated],
+                    "llms_txt_updated": [str(p) for p in report.llms_txt_updated],
                 }
             )
 

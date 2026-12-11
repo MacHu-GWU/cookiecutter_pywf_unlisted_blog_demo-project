@@ -334,31 +334,7 @@ The blogs of one subgroup (scanner `Blog` items) that get a TOC entry, in the gi
 
 ---
 
-## 10. Migrate from the old format
-
-The old format kept `blog_id` alone in the front matter and the other fields in a blockquote under the H1 (`> - **主题**: ...`, `> - **作者**: ...`, `> - **更新时间**: ...`, `> - **本文链接**: [...](...)`). Migration moves them into the front matter: 主题 -> `description`, 作者 -> `author` (blogs only), 更新时间 -> both `created_at` and `updated_at`, 本文链接 dropped. On a subgroup, the old hand-written AI reading line (link text `让 AI 带你读完这个系列`, or any link starting with `AI_READER_BASE_URL`) right above `## 文章目录` is dropped too. A value already in the front matter wins. Idempotent.
-
-### `migrate_text(text: str, level: MigrateLevelEnum) -> str | None`
-
-The migrated text, or `None` if `text` has no old blockquote (or its front matter is not valid YAML).
-
-### `migrate_metadata(dir_blogs: Path | None = None, real_run: bool = False, verbose: bool = False) -> MigrateReport`
-
-Run `migrate_text` on every subgroup and blog README in folder order; write only when `real_run=True`.
-
-```python
-report = ub.migrate_metadata(dir_blogs=blogs)       # dry-run
-print(report.scanned, [str(i.path) for i in report.migrated])
-```
-
-- `MigrateReport(real_run: bool, scanned: int, migrated: list[MigrateItem])`
-- `MigrateItem(path: Path, level: MigrateLevelEnum)`
-- `MigrateLevelEnum(str, Enum)`: `subgroup`, `blog`.
-- `LegacyQuoteKeyEnum(str, Enum)`: the old blockquote keys, `topic = "主题"`, `author = "作者"`, `update_at = "更新时间"`, `link = "本文链接"`.
-
----
-
-## 11. Render
+## 10. Render
 
 ### `strip_frontmatter(content: str) -> str`
 
@@ -397,7 +373,7 @@ assert url.startswith(ub.AI_READER_BASE_URL)
 
 ---
 
-## 12. Build
+## 11. Build
 
 ### `is_copyable_asset(path: Path) -> bool`
 
@@ -407,11 +383,12 @@ assert url.startswith(ub.AI_READER_BASE_URL)
 
 Render one README to `dir_built_root/<spec.blog_id>/index.html` with the page header from `spec`, write the README minus its local link line (`strip_local_link`) as `index.md` next to it, and copy its copyable sibling files. `_plan.md` and other `.md` files are never copied. Assumes the caller has validated `blog_id`.
 
-### `build_all_blogs(domain: str, prefix: str, dir_blogs: Path | None = None, dir_built: Path | None = None, workers: int | None = None, skip_invalid: bool = True, real_run: bool = False, verbose: bool = False) -> BuildReport`
+### `build_all_blogs(domain: str, prefix: str, dir_blogs: Path | None = None, dir_built: Path | None = None, workers: int | None = None, skip_invalid: bool = True, real_run: bool = False, verbose: bool = False, dir_llms_txt: Path | None = None) -> BuildReport`
 
 Build every blog and subgroup with a VALID `blog_id`. Other front matter fields are shown in the page header when VALID and left out otherwise. Groups are never built. `domain` and `prefix` are needed for the absolute links in the page header and the AI reader prompts.
 
 - `real_run=True` **deletes `dir_built` first**, writes the local link line of every buildable source README (`sync_local_link`, before rendering), then renders with that line stripped (`index.md` is the source minus it); dry-run writes nothing and reports what would be built and which READMEs' local link would change.
+- It also writes `llms.txt` and `llms-full.txt` with `write_llms_txt` into `dir_llms_txt` (default `default_dir_llms_txt(dir_blogs)`, the `ulblog-search` skill folder next to `blogs/`), never into `dir_built`; same dry-run rule, reported in `BuildReport.llms_txt_updated`.
 - No VALID `blog_id`: skipped with a reason if `skip_invalid`, else `ValueError`.
 - Duplicate `blog_id`: always `ValueError`.
 - `workers=None` uses `os.cpu_count()` processes; `1` is serial.
@@ -425,13 +402,21 @@ for s in report.skipped:
     print(s.md_path, s.reason)
 ```
 
-- `BuildReport(built: list[BuiltBlog], skipped: list[SkippedBlog], link_updated: list[Path] = [])`
+- `BuildReport(built: list[BuiltBlog], skipped: list[SkippedBlog], link_updated: list[Path] = [], llms_txt_updated: list[Path] = [])`
 - `BuiltBlog(md_path: Path, blog_id: str, out_dir: Path)`
 - `SkippedBlog(md_path: Path, reason: str)`
 
+### Local search index (`llms_txt.py`)
+
+The index the `ulblog-search` skill reads. Local only: it lists every page, so it is never published.
+
+- `write_llms_txt(domain: str, prefix: str, dir_blogs: Path, dir_out: Path | None = None, real_run: bool = True) -> list[Path]`: scan `dir_blogs` and write `LLMS_TXT_FILENAME` (`llms.txt`, one line per subgroup) and `LLMS_FULL_TXT_FILENAME` (`llms-full.txt`, each subgroup followed by its posts, indented 4 spaces) into `dir_out`. Returns the files that changed (or would, on a dry run); unchanged files are not rewritten.
+- `default_dir_llms_txt(dir_blogs: Path) -> Path`: `dir_blogs.parent / ".claude/skills" / LLMS_TXT_SKILL_NAME` (`ulblog-search`).
+- `render_llms_txt(subgroups: list[tuple[SubGroup, list[Blog]]], domain: str, prefix: str, full: bool) -> str`: the header holds the URL templates `https://<domain>/<prefix>/<blog_id>/index.md` and `.../index.html` once; each entry is `- <blog_id> <H1> | <description>` (` | <description>` left out when it is not VALID). Groups get no line; pages without a VALID `blog_id` and H1 are left out.
+
 ---
 
-## 13. Publish to R2
+## 12. Publish to R2
 
 Both functions take an authenticated boto3 S3 client for R2:
 
@@ -466,14 +451,13 @@ Report types (frozen dataclasses):
 
 ---
 
-## 14. Full pipeline
+## 13. Full pipeline
 
 ```python
 from pathlib import Path
 import cookiecutter_pywf_unlisted_blog_demo.api as ub
 
 blogs, out = Path("blogs"), Path("tmp/blogs")
-ub.migrate_metadata(dir_blogs=blogs, real_run=True)  # once, only for READMEs still in the old format
 ub.repair_blog_ids(dir_blogs=blogs, real_run=True)
 ub.update_all_subgroups(domain=domain, prefix=prefix, dir_blogs=blogs, real_run=True)
 ub.build_all_blogs(domain=domain, prefix=prefix, dir_blogs=blogs, dir_built=out, real_run=True)

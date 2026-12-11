@@ -85,12 +85,6 @@ def test():
     _ = api.SubGroupUpdateReport
     _ = api.select_toc_blogs
     _ = api.update_all_subgroups
-    _ = api.LegacyQuoteKeyEnum
-    _ = api.MigrateLevelEnum
-    _ = api.MigrateItem
-    _ = api.MigrateReport
-    _ = api.migrate_text
-    _ = api.migrate_metadata
     _ = api.build_deeplink
     _ = api.build_blog_prompt
     _ = api.build_subgroup_prompt
@@ -106,6 +100,12 @@ def test():
     _ = api.set_local_link
     _ = api.strip_local_link
     _ = api.sync_local_link
+    _ = api.LLMS_TXT_FILENAME
+    _ = api.LLMS_FULL_TXT_FILENAME
+    _ = api.LLMS_TXT_SKILL_NAME
+    _ = api.default_dir_llms_txt
+    _ = api.render_llms_txt
+    _ = api.write_llms_txt
     _ = api.ROBOTS_META_CONTENT
     _ = api.REFERRER_META_CONTENT
     _ = api.strip_frontmatter

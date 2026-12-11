@@ -2,7 +2,7 @@
 name: ulblog-update-index
 description: 批量为缺 blog_id 的博文与 SubGroup 分配 blog_id，再按 blog_id 重算所有 SubGroup 索引页的文章目录链接，最后校验。只改本地文件。
 disable-model-invocation: true
-allowed-tools: Read, Bash(mise run ulblog-migrate-metadata), Bash(mise run ulblog-repair-blog-ids*), Bash(mise run ulblog-update-subgroup*), Bash(mise run ulblog-check-*)
+allowed-tools: Read, Bash(mise run ulblog-repair-blog-ids*), Bash(mise run ulblog-update-subgroup*), Bash(mise run ulblog-check-*)
 ---
 
 # 批量更新索引页
@@ -12,14 +12,6 @@ allowed-tools: Read, Bash(mise run ulblog-migrate-metadata), Bash(mise run ulblo
 用户调用本 skill 就是同意跑下面两个只改本地文件的 real-run（repair 和 update-subgroup）。它们不碰 R2。
 
 ## 步骤
-
-### 0. 确认没有旧格式文件
-
-```bash
-mise run ulblog-migrate-metadata
-```
-
-这是 dry-run。它列出还在用 H1 下旧 blockquote（主题 / 作者 / 更新时间 / 本文链接）的 README。一个都没有就继续。有的话先停下，把列表给用户看，问要不要跑 `mise run ulblog-migrate-metadata-real-run`；本 skill 的授权不包括它，用户点头后再请用户自己跑或在 `/ulblog-cli` 里跑。
 
 ### 1. 补 blog_id
 

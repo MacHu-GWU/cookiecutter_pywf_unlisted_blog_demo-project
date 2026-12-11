@@ -210,24 +210,6 @@ run = """
     --print-json=False
 """
 
-# Migrate: move the old metadata blockquote into YAML front matter (local files, one-time)
-[tasks.ulblog-migrate-metadata]
-description = "🔎 Dry-run: list READMEs still using the old metadata blockquote"
-run = """
-.venv/bin/ulblog migrate-metadata \
-    --verbose=True \
-    --print-json=False
-"""
-
-[tasks.ulblog-migrate-metadata-real-run]
-description = "🚚 Real run: move 主题/作者/更新时间 into YAML front matter, drop 本文链接"
-run = """
-.venv/bin/ulblog migrate-metadata \
-    --real-run \
-    --verbose=True \
-    --print-json=False
-"""
-
 # Update subgroup 文章目录 (local files)
 [tasks.ulblog-update-subgroup]
 description = "🔎 Dry-run: show which subgroup 文章目录 would be updated"
@@ -248,7 +230,7 @@ run = """
 
 # Build: render blogs/ into tmp/blogs/<blog_id>/ (local files)
 [tasks.ulblog-build]
-description = "🔎 Dry-run build: validate & list blogs that would be rendered (and READMEs whose local link line would change), no files written"
+description = "🔎 Dry-run build: validate & list blogs that would be rendered (and READMEs / llms.txt files that would change), no files written"
 run = """
 .venv/bin/ulblog build \
     --verbose=True \
@@ -256,7 +238,7 @@ run = """
 """
 
 [tasks.ulblog-build-real-run]
-description = "🏗️ Real build: refresh the local link line under each README's H1, clear tmp/blogs/ and render all blogs into <blog_id>/ layout"
+description = "🏗️ Real build: refresh the local link line under each README's H1 and the local llms.txt / llms-full.txt of the ulblog-search skill, clear tmp/blogs/ and render all blogs into <blog_id>/ layout"
 run = """
 .venv/bin/ulblog build \
     --real-run \
@@ -318,11 +300,6 @@ run = """
     --verbose=True \
     --print-json=False
 """
-
-# Index: write a local markdown index of every blog to tmp/blog-index.md (never published)
-[tasks.ulblog-generate-index]
-description = "📋 Generate a local blog index markdown (title / link / description) to tmp/blog-index.md"
-run = ".venv/bin/ulblog generate-index"
 
 # Deploy: local repair + update-subgroup, then the full real pipeline.
 # The first two steps run again inside ulblog-all-real-run on purpose (a second safety net).

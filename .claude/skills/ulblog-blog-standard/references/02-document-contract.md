@@ -97,7 +97,7 @@ updated_at: "2026-11-29"
 
 ## 4. 字段的填写规则
 
-front matter 的字段**顺序固定**：`blog_id`、`description`、`author`（仅 blog）、`created_at`、`updated_at`。工具回写时（repair、update-subgroup、migrate）会按这个顺序和下面的引号规则重新规整 front matter，正文一个字节都不动。
+front matter 的字段**顺序固定**：`blog_id`、`description`、`author`（仅 blog）、`created_at`、`updated_at`。工具回写时（repair、update-subgroup）会按这个顺序和下面的引号规则重新规整 front matter，正文一个字节都不动。
 
 **引号**。`blog_id` 写裸值；其余字段一律用双引号包起来。`description` 里经常有冒号、逗号这类会让 YAML 出错的字符，加引号最省心；值里要出现双引号时写成 `\"`。日期不加引号 YAML 也认，但工具回写时会加上。
 
@@ -150,28 +150,13 @@ front matter 的字段**顺序固定**：`blog_id`、`description`、`author`（
 
 ---
 
-## 6. 从旧格式迁移
-
-旧格式把字段写在 H1 下面的 blockquote 里（`> - **主题**`、`> - **作者**`、`> - **更新时间**`、`> - **本文链接**`），front matter 只有 `blog_id`。现在不再接受这种写法：H1 下的 blockquote 会被当成正文原样渲染，front matter 缺字段 `check` 会报。
-
-遇到旧格式的文件，跑一次迁移，不要手改：
-
-```bash
-mise run ulblog-migrate-metadata             # dry-run：列出还是旧格式的 README
-mise run ulblog-migrate-metadata-real-run    # 真正改写
-```
-
-映射：主题 → `description`，作者 → `author`，更新时间 → `created_at` 和 `updated_at`（旧格式没有创建日期，两个都填它），本文链接 → 丢弃。SubGroup 上旧的手写「让 AI 带你读完这个系列」那一行也会被删掉。迁移可以重复跑，已经是新格式的文件不动。
-
----
-
-## 7. Data Model
+## 6. Data Model
 
 Pydantic 模型定义在 `cookiecutter_pywf_unlisted_blog_demo/models.py`：`metadata`（front matter 字段）和 `prop`（H1、正文，SubGroup 还有 `toc`）。每个字段都是 `DocField`，携带三态（`MISSING` / `INVALID` / `VALID`）：parser 永远成功、永远返回结果，由上层决定怎么处理。这就是 `ulblog log` 能把每个字段的状态都打出来的原因。
 
 ---
 
-## 8. 设计动因
+## 7. 设计动因
 
 - **结构化字段全放 front matter**：程序一次 YAML 解析就拿到，在 GitHub 上也不会混进正文；正文只剩作者写的东西，渲染器不用猜哪段是元数据。
 - **本地链接行存一份，但只由构建维护、从不发布**：在本地打开 README 时能直接点开页面，用 Alfred 之类的文件搜索就够了，不必另建索引。冗余的风险是过期，所以人不手写，构建每次都刷新；程序也从不读它，链接始终由 `blog_id` 加配置现算。域名或 prefix 变了，重新构建一次所有 README 就都更新了。

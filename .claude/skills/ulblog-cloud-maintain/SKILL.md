@@ -2,7 +2,7 @@
 name: ulblog-cloud-maintain
 description: 博客构建与发布维护助手。交互式引导用户完成 repair、update-subgroup、build、publish、delete-orphans：agent 先跑 dry-run 给用户看报告；本地 real-run 经用户同意后由 agent 跑，写 R2 的 real-run 一律只打印命令，由用户自己执行。
 disable-model-invocation: true
-allowed-tools: Read, Bash(mise run ulblog-all), Bash(mise run ulblog-repair-blog-ids*), Bash(mise run ulblog-update-subgroup*), Bash(mise run ulblog-build*), Bash(mise run ulblog-publish), Bash(mise run ulblog-delete-orphans), Bash(mise run ulblog-check-*), Bash(mise run ulblog-migrate-metadata*)
+allowed-tools: Read, Bash(mise run ulblog-all), Bash(mise run ulblog-repair-blog-ids*), Bash(mise run ulblog-update-subgroup*), Bash(mise run ulblog-build*), Bash(mise run ulblog-publish), Bash(mise run ulblog-delete-orphans), Bash(mise run ulblog-check-*)
 ---
 
 # 博客构建与发布维护助手
@@ -82,7 +82,6 @@ publish 和 delete-orphans **连 dry-run 都要读 bucket**，所以需要 `ULBL
 
 用户想分步控制，就按对照表逐步来。
 
-开始之前如果 `mise run ulblog-check-all` 报大量 front matter 字段 MISSING，多半是还有旧格式（H1 下 blockquote）的 README：先跑 `mise run ulblog-migrate-metadata` 看列表，经用户同意再跑 `mise run ulblog-migrate-metadata-real-run`（只改本地文件），见 `/ulblog-cli`。
 
 ### 发布了什么
 

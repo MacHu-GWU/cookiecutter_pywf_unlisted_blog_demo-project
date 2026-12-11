@@ -74,6 +74,7 @@ from .scanner import list_blogs
 from .update_subgroup import select_toc_blogs
 from .local_link import strip_local_link
 from .local_link import sync_local_link
+from .llms_txt import write_llms_txt
 from .utils import build_blog_md_url
 from .utils import build_blog_url
 
@@ -141,6 +142,7 @@ class BuildReport:
     built: list[BuiltBlog]
     skipped: list[SkippedBlog]
     link_updated: list[Path] = dataclasses.field(default_factory=list)  # local link changed
+    llms_txt_updated: list[Path] = dataclasses.field(default_factory=list)  # llms*.txt changed
     # fmt: on
 
 
@@ -193,6 +195,7 @@ def build_all_blogs(
     skip_invalid: bool = True,
     real_run: bool = False,
     verbose: bool = False,
+    dir_llms_txt: Path | None = None,
 ) -> BuildReport:
     """
     Scan every ``.md`` file under ``dir_blogs``, render them in parallel, and
@@ -202,7 +205,9 @@ def build_all_blogs(
     decide buildability with :func:`_classify_md` → fail fast on duplicate
     ``blog_id`` → write the local link line of each buildable source README
     with :func:`~.local_link.sync_local_link` (real_run only; a dry run lists
-    the files it would change) → render in parallel (real_run only).
+    the files it would change) → write the local ``llms.txt`` and
+    ``llms-full.txt`` with :func:`~.llms_txt.write_llms_txt` (same rule) →
+    render in parallel (real_run only).
 
     :param domain: public domain, for the absolute links on each page.
     :param prefix: public URL prefix, for the absolute links on each page.
@@ -219,6 +224,9 @@ def build_all_blogs(
         output. Only ``True`` clears and renders.
     :param verbose: defaults to ``False`` (silent). ``True`` logs progress (scan /
         skip / render) to :mod:`.logger`.
+    :param dir_llms_txt: where ``llms.txt`` and ``llms-full.txt`` go, defaults
+        to :func:`~.llms_txt.default_dir_llms_txt` of ``dir_blogs``. Never
+        inside ``dir_built``: they are not published.
 
     :returns: :class:`BuildReport`, with the built list and the skipped list.
 
@@ -234,6 +242,7 @@ def build_all_blogs(
             workers=workers,
             skip_invalid=skip_invalid,
             real_run=real_run,
+            dir_llms_txt=dir_llms_txt,
         )
 
 
@@ -406,6 +415,7 @@ def _build_all_blogs_impl(
     workers: int | None,
     skip_invalid: bool,
     real_run: bool,
+    dir_llms_txt: Path | None = None,
 ) -> BuildReport:
     if dir_blogs is None:
         dir_blogs = path_enum.dir_blogs
@@ -438,10 +448,21 @@ def _build_all_blogs_impl(
     for md_path in link_updated:
         logger.info(f"  🔗 local link refreshed: {md_path}")
 
-    # === 5. Render ===
+    # === 5. Write the local llms.txt / llms-full.txt (never published) ===
+    llms_txt_updated = write_llms_txt(
+        domain=domain,
+        prefix=prefix,
+        dir_blogs=dir_blogs,
+        dir_out=dir_llms_txt,
+        real_run=real_run,
+    )
+    for path in llms_txt_updated:
+        logger.info(f"  📇 llms index refreshed: {path}")
+
+    # === 6. Render ===
     if not valid:
         logger.info("⚪ nothing buildable found")
-        return BuildReport(built=[], skipped=skipped)
+        return BuildReport(built=[], skipped=skipped, llms_txt_updated=llms_txt_updated)
 
     if not real_run:
         built = [
@@ -451,11 +472,22 @@ def _build_all_blogs_impl(
         logger.info(
             f"📝 dry-run: {len(built)} would be rendered, {len(skipped)} skipped"
         )
-        return BuildReport(built=built, skipped=skipped, link_updated=link_updated)
+        return BuildReport(
+            built=built,
+            skipped=skipped,
+            link_updated=link_updated,
+            llms_txt_updated=llms_txt_updated,
+        )
 
     built = _render_blogs(valid, dir_built, workers)
     logger.info(
         f"🎉 done: built={len(built)}, skipped={len(skipped)}, "
-        f"local link refreshed={len(link_updated)}"
+        f"local link refreshed={len(link_updated)}, "
+        f"llms index refreshed={len(llms_txt_updated)}"
     )
-    return BuildReport(built=built, skipped=skipped, link_updated=link_updated)
+    return BuildReport(
+        built=built,
+        skipped=skipped,
+        link_updated=link_updated,
+        llms_txt_updated=llms_txt_updated,
+    )

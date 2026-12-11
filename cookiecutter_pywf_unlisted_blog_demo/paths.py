@@ -29,9 +29,6 @@ class PathEnum:
     # Build output, a local mirror of the R2 bucket prefix:
     # one ``<blog_id>/`` folder per page.
     dir_tmp_blogs = dir_tmp / "blogs"
-    # Blog index markdown: title / topic / link of every post.
-    # Local only, never published.
-    path_tmp_blog_index = dir_tmp / "blog-index.md"
 
     # Source Code
     dir_package = _dir_here
