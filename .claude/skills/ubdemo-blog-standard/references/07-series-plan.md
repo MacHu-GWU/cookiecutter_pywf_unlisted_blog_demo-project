@@ -33,7 +33,7 @@ blogs/<group>/<subgroup>/
 ## 2. 它不是 SubGroup README
 
 - `_plan.md` 给作者和 agent 看。可以写「这篇还没想好怎么切」「第 5 篇和第 7 篇有点重，以后合」。
-- `README.md` 给读者看。只有属性区、系列介绍和文章目录，格式见 [02-document-contract.md](02-document-contract.md) 第 2 节。
+- `README.md` 给读者看。只有 front matter、系列介绍和文章目录，格式见 [02-document-contract.md](02-document-contract.md) 第 2 节。
 
 第 3 节 H2 #1 那段定位文字通常可以改写成 README 的正文，但**不要直接复制**，那段是写给自己看的。
 
@@ -41,7 +41,7 @@ blogs/<group>/<subgroup>/
 
 ## 3. 结构
 
-`_plan.md` **不需要 YAML frontmatter，不需要 `blog_id`**。但**四个 H2 的顺序和职责是固定的**，因为三个 skill 都按位置读它。H2 编号、`---` 分隔照 [03-heading.md](03-heading.md) 来。
+`_plan.md` **不需要 YAML front matter，不需要 `blog_id`**，它永远不会被构建或发布。但**四个 H2 的顺序和职责是固定的**，因为三个 skill 都按位置读它。H2 编号、`---` 分隔照 [03-heading.md](03-heading.md) 来。
 
 ````markdown
 # <系列名> 规划
@@ -58,7 +58,7 @@ blogs/<group>/<subgroup>/
 
 ## 2. 篇目总览
 
-| 序号 | slug | H1 标题 | 主题 | 状态 |
+| 序号 | slug | H1 标题 | description | 状态 |
 | :--- | :--- | :--- | :--- | :--- |
 | 01 | first-topic | 第一篇的标题 | 一到两句话 | 已写 |
 | 02 | second-topic | 第二篇的标题 | 一到两句话 | 待写 |
@@ -70,7 +70,7 @@ blogs/<group>/<subgroup>/
 ### 01 第一篇的标题
 
 - **核心观点**: <一句话，这篇要让读者接受的那个判断>
-- **主题**: <一到两句，直接抄进博文属性区的那句>
+- **description**: <一到两句，直接抄进博文 front matter 的 `description`>
 - **讲述顺序**:
     1. 先讲 ...
     2. 再讲 ...
@@ -108,7 +108,7 @@ blogs/<group>/<subgroup>/
 
 `H1 标题` 按 [03-heading.md](03-heading.md) 的标点规则写，规划阶段就要合规（改 H1 要连带改目录名）。
 
-`主题` 就是博文属性区那一句。**把所有「主题」竖着读一遍**，这是检验系列有没有重复、有没有断层最快的办法。
+`description` 就是博文 front matter 里的那一句。**把所有 `description` 竖着读一遍**，这是检验系列有没有重复、有没有断层最快的办法。
 
 `状态` 三种：`待写` / `已写` / `待改`。`/ubdemo-write` 写完一篇负责改它。
 

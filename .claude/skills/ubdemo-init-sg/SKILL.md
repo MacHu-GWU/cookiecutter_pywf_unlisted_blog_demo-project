@@ -38,7 +38,7 @@ allowed-tools:
 
 1. 归一化为仓库相对路径 `blogs/<group>/<subgroup>`，提取 `<group>` 与 `<subgroup>`。
 2. 匹配到多个同名 `<subgroup>`，用 `AskUserQuestion` 让用户选。
-3. 目录不存在，用 `AskUserQuestion` 确认是否新建；确认后跑 `.venv/bin/ubdemo init subgroup blogs/<group>/<subgroup>`（group 不存在时先 `init group`）。
+3. 目录不存在，用 `AskUserQuestion` 确认是否新建；确认后跑 `.venv/bin/ubdemo init subgroup blogs/<group>/<subgroup> --description="<一两句话: 这个系列讲什么>"`（group 不存在时先 `init group`；用户还说不清系列讲什么就不带 `--description`，提醒他之后补上 `description`，否则 `check` 会报）。
 4. `.claude/skills/ubdemo-sg-<subgroup>/` 已存在，先读它，问用户是否覆盖。不同 group 下有同名 subgroup 时，skill 名改用 `ubdemo-sg-<group>-<subgroup>` 以免冲突，并告诉用户。
 
 ### 2. 生成 `/ubdemo-sg-<subgroup>`
@@ -61,7 +61,10 @@ allowed-tools:
   - Bash(.venv/bin/ubdemo list *)
   - Bash(.venv/bin/ubdemo log *)
   - Bash(.venv/bin/ubdemo check *)
+  - Bash(.venv/bin/ubdemo init *)
   - Bash(mise run ubdemo-check-*)
+  - Bash(mise run ubdemo-repair-blog-ids*)
+  - Bash(mise run ubdemo-update-subgroup*)
 ---
 
 # Subgroup 系列写作上下文：`blogs/<group>/<subgroup>`

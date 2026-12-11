@@ -20,6 +20,7 @@ import secrets
 
 from .constants import BLOG_ID_CHARSET
 from .constants import BLOG_ID_LENGTH
+from .constants import RAW_MD_FILENAME
 
 
 _BLOG_ID_CHARSET_SET = frozenset(BLOG_ID_CHARSET)
@@ -66,3 +67,17 @@ def build_blog_url(
     prefix = prefix.strip("/")
     tail = "index.html" if with_index_html else ""
     return f"https://{domain}/{prefix}/{blog_id}/{tail}"
+
+
+def build_blog_md_url(
+    blog_id: str,
+    domain: str,
+    prefix: str,
+) -> str:
+    """
+    Build the public URL of a page's raw markdown, ``.../<blog_id>/index.md``:
+    a verbatim copy of its ``README.md``, for AI readers.
+    """
+    domain = domain.strip("/")
+    prefix = prefix.strip("/")
+    return f"https://{domain}/{prefix}/{blog_id}/{RAW_MD_FILENAME}"

@@ -10,6 +10,8 @@ How to maintain this library: load `maintain-cookiecutter_pywf_unlisted_blog_dem
 
 The core rule of this library: a single post opens from its own link, but one link never leads to the others. Changes that add a cross-page link, a root page, a sitemap or RSS feed, a group page, or an enumerable R2 key are design changes: ask first.
 
+README metadata lives in YAML front matter (`blog_id`, `url`, `description`, `author`, `created_at`, `updated_at`). `url` is the page's own link, a copy for people reading the file: `url_field.sync_url_field` writes it right below `blog_id` on every build (a missing `url` is not an error), and nothing reads it back; the build always derives the link from `blog_id` + config. The build also adds the page info card (主题 / 作者 / dates / link rows, the 📖🤖 AI 伴读 row, buttons including `Copy share text`) and publishes `index.md` next to `index.html`; never write those, or `url`, by hand.
+
 - Never run a `ubdemo-*-real-run` task that touches R2 (`publish`, `all`, `deploy`, `delete-orphans`): print the command for the user. Local real-runs (`repair-blog-ids`, `update-subgroup`, `build`) are fine.
 - All config (bucket, domain, prefix, R2 credentials) lives in the `[env]` config section of `mise.toml`, read by `config.Config.load()`; secrets come from `home-secret-toml`. There are no `.env` files. Never print the `UBDEMO_R2_ACCESS_KEY`, `UBDEMO_R2_SECRET_KEY` or `UBDEMO_R2_ENDPOINT` values.
 
@@ -70,12 +72,13 @@ This repo follows the pywf open-source Python library template. **Before creatin
 Ported from a private production blog system into this seed on 2026-11-29. Not yet committed (no git write was done). Open items:
 
 - **Not committed.** All changes are in the working tree; see the handoff commands in the porting report.
-- **No real R2 run yet.** `ubdemo-publish` / `ubdemo-delete-orphans` (even dry-run) need a real bucket and the secret key paths filled in for the `PLACEHOLDER`s in `mise.toml`; only the moto tests and a moto-backed dry-run have exercised the publisher.
+- **Real R2 publish verified once, before the front matter / `index.md` / AI reader changes.** Publish the new build to the test bucket again to confirm `index.md` is served as `text/markdown`.
 - **Not yet parameterized.** The seed values to turn into cookiecutter parameters (CLI name `ubdemo`, task / skill / env prefix `ubdemo-` / `UBDEMO_`, bucket `ubdemo-seed-bucket`, domain `ubdemo-blogs.example.com`, prefix `ubdemo-prefix/blogs`, default author `UbdemoAuthor`, title `Ubdemo Blog`) are declared nowhere in the tpl repo yet.
-- **Coverage is 99%, not 100%.** 14 uncovered lines in builder, emitter, publisher, repair and update_subgroup, carried over from the original.
 - **Model fields lack trailing `#:` comments.** Fields are fenced with `# fmt: off` / `# fmt: on`, but documented in class docstrings instead of per-field comments.
+- **`updated_at` is maintained by hand.** No tool bumps it when a body changes.
+- **A hand-written AI reader link only fails `check`.** The build still renders such a page (with two AI reader links); only `blog_id` gates the build.
 - **No retired blog_id registry.** By decision; see `maintain-cookiecutter_pywf_unlisted_blog_demo-base` `02-core-invariants.md`.
 - **Public path equals bucket prefix.** A Cloudflare Transform Rule with a separate public prefix is not supported.
 - **Renderer is not CommonMark** (Python-Markdown): nested lists need 4 spaces. markdown-it-py is the candidate if this ever changes; MyST was ruled out.
+- **`mise.toml` holds the maintainer's test values right now** (r2.dev domain, prefix `blogs`, real home-secret-toml key paths). Restore the seed values (`ubdemo-blogs.example.com`, `ubdemo-prefix/blogs`, `PLACEHOLDER`) before parameterizing; keep personal values in a git-ignored `mise.local.toml`.
 - **`PLACEHOLDER` key paths in `mise.toml`.** The three secret lines read `hst get PLACEHOLDER`; the tpl repo must treat them as parameters, and every user replaces them.
-- **`ubdemo-check-mermaid` scans git-ignored test output** under `tests/data/emitter/tmp/` too.

@@ -15,11 +15,13 @@
 ## 1. 结构
 
 - [ ] 路径符合 `blogs/<group>/<subgroup>/<NN>-<slug>/README.md`，目录名是 H1 的英文 slug。
-- [ ] 文件第一行是 `---`（YAML frontmatter 起始）。
-- [ ] frontmatter 里有 `blog_id:` 一行。新博客留空，已有 ID 的**没有被修改过**。
-- [ ] H1 后紧跟完整的属性区：主题、作者、更新时间、本文链接（SubGroup 没有作者）。
-- [ ] 更新时间是当天日期，格式 `YYYY-MM-DD`。
-- [ ] 新文件的本文链接是 `[LINK_PLACE_HOLDER](LINK_PLACE_HOLDER)`，已有的没有手改。
+- [ ] 文件第一行是 `---`（YAML front matter 起始），字段按 `blog_id`、`description`、`author`、`created_at`、`updated_at` 的顺序排（SubGroup 没有 `author`）。
+- [ ] `blog_id`：新博客留空或由 `init` 生成，已有 ID 的**没有被修改过**。
+- [ ] `description` 填了一到两句话，不是 `""`；系列博文和 `_plan.md` 篇目总览表那句一致。
+- [ ] `author` 填了（默认 `UbdemoAuthor`）。
+- [ ] `created_at` 是创建那天、没被改过；改了正文的话 `updated_at` 是当天。日期格式 `YYYY-MM-DD`，带双引号。
+- [ ] H1 下面直接是正文：没有旧格式的元数据 blockquote，没有手写的作者、日期、本文链接。
+- [ ] 正文里没有手写的 AI 伴读链接（`chatbot-deeplink-fallback#q=`），也没有「让 AI 带你读」之类的引导语。页面头部和 AI 伴读由构建生成。
 - [ ] 如果动的是 SubGroup 索引页：`## 文章目录` 仍是最后一个 section，内容没被手改。
 
 出处：[01-repository-layout.md](01-repository-layout.md)、[02-document-contract.md](02-document-contract.md)

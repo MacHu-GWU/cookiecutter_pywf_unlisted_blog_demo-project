@@ -48,7 +48,7 @@ allowed-tools:
 .venv/bin/ubdemo list subgroups
 ```
 
-把分类列表给用户，结合主题给出建议，问这篇放哪个 `<group>/<subgroup>`。都不合适就建议一个新的 `<group>/<subgroup>`，等用户确认。新 subgroup 用 `.venv/bin/ubdemo init subgroup blogs/<group>/<subgroup>` 建（group 还不存在时先 `init group`），然后补上 H1、主题和介绍。
+把分类列表给用户，结合主题给出建议，问这篇放哪个 `<group>/<subgroup>`。都不合适就建议一个新的 `<group>/<subgroup>`，等用户确认。新 subgroup 用 `.venv/bin/ubdemo init subgroup blogs/<group>/<subgroup>` 建（group 还不存在时先 `init group`），然后补上 H1、front matter 的 `description` 和系列介绍（也可以建的时候直接带 `--description="..."`）。
 
 ### 2. 取已有博文作上下文
 
@@ -71,12 +71,18 @@ allowed-tools:
 
 ### 4. 落稿
 
-写到 `blogs/<group>/<subgroup>/<NN>-<slug>/README.md`，序号按现有最大序号顺延，slug 是 H1 的英文 slug。新博文直接写进 `blogs/`。
+写到 `blogs/<group>/<subgroup>/<NN>-<slug>/README.md`，序号按现有最大序号顺延，slug 是 H1 的英文 slug。新博文直接写进 `blogs/`。推荐先用 init 生成文件头，再改 H1、写正文：
+
+```bash
+.venv/bin/ubdemo init blog blogs/<group>/<subgroup>/<NN>-<slug> --description="一两句话: 这篇讲什么."
+```
 
 照 reference 做，这里只重申最容易漏的：
 
-- `blog_id:` 留空，本文链接写 `[LINK_PLACE_HOLDER](LINK_PLACE_HOLDER)`。
-- 作者默认 `UbdemoAuthor`，更新时间填今天。
+- front matter 按 `blog_id`、`description`、`author`、`created_at`、`updated_at` 的顺序写。init 会生成 `blog_id`、两个日期填今天、`author` 默认 `UbdemoAuthor`；手写时 `blog_id:` 留空。
+- `description` 一到两句话，加双引号，不能是 `""`。
+- H1 下面直接是正文。不要手写作者、日期、本文链接，也不要手写 AI 伴读链接，页面头部和 AI 伴读由构建生成。
+- 改一篇已有博文的正文时，把 `updated_at` 改成今天，`created_at` 不动。
 - H2 编号、之间用 `---` 分隔，没有 H4。
 - 默认不手写指向其他博文的链接（建议，不是硬规则；用户要加就加）。
 
@@ -87,11 +93,11 @@ allowed-tools:
 mise run ubdemo-check-mermaid blogs/<group>/<subgroup>/<NN>-<slug>
 ```
 
-除了 `blog_id`（MISSING）和 `本文链接`（INVALID，占位符）这两个新文件的正常状态，其他字段都要 VALID。mermaid 校验退出码必须为 0。然后过一遍 [11-checklist.md](../ubdemo-blog-standard/references/11-checklist.md)，不符合的主动改。
+所有字段都要 VALID。唯一的例外是手写新文件时留空的 `blog_id`（MISSING），repair 后就好；用 init 建的文件连它也是 VALID。mermaid 校验退出码必须为 0。然后过一遍 [11-checklist.md](../ubdemo-blog-standard/references/11-checklist.md)，不符合的主动改。
 
 ### 6. 分配 blog_id 并更新索引
 
-问用户要不要现在分配 `blog_id` 并把这篇加进 `## 文章目录`。用户同意后跑（两条都只改本地文件，顺序不能反）：
+问用户要不要现在把这篇加进 `## 文章目录`（`blog_id` 还空着的话顺便分配）。用户同意后跑（都只改本地文件，顺序不能反）：
 
 ```bash
 mise run ubdemo-repair-blog-ids-real-run

@@ -10,8 +10,8 @@ Design notes:
 
 - The YAML frontmatter (the ``---`` fenced block at the very top) is stripped
   before rendering.
-- The TOC is generated automatically, **H2 headings only**, and placed after
-  the H1 and the metadata blockquote.
+- The TOC is generated automatically, **H2 headings only**, and placed right
+  after the H1 (and therefore after the generated page header).
 - Fenced code blocks with a language tag (``` ```python ```, ``` ```bash ```,
   ...) are handled by our own preprocessor: server-side highlighting with
   Pygments, line numbers (``linenos=table``), and a header bar above the block
@@ -100,47 +100,17 @@ def strip_frontmatter(content: str) -> str:
 
 def _insert_toc_marker(md_text: str) -> str:
     """
-    Insert a ``[TOC]`` placeholder after the metadata blockquote of the
-    standard blog structure. Python-Markdown's ``toc`` extension replaces
-    ``[TOC]`` in place with the rendered TOC, so this function decides where
-    the TOC goes instead of pinning it to the top of the document.
-
-    Rules:
-
-    1. Find the first H1 of the document.
-    2. If a blockquote follows the H1 (blank lines in between are allowed),
-       treat it as the metadata blockquote and insert ``[TOC]`` after it.
-    3. Otherwise insert ``[TOC]`` right after the H1.
-    4. If there is no H1, insert it at the very start of the document.
-
-    With an unexpected structure the TOC moves up, but it always appears.
+    Insert a ``[TOC]`` placeholder right after the first H1. Python-Markdown's
+    ``toc`` extension replaces ``[TOC]`` in place with the rendered TOC, so
+    this function decides where the TOC goes. Without an H1 it goes at the very
+    start of the document.
     """
     lines = md_text.split("\n")
-    n = len(lines)
-
-    h1_idx = -1
     for i, ln in enumerate(lines):
         if _H1_LINE_RE.match(ln):
-            h1_idx = i
-            break
-
-    if h1_idx < 0:
-        return "[TOC]\n\n" + md_text
-
-    j = h1_idx + 1
-    while j < n and lines[j].strip() == "":
-        j += 1
-
-    if j < n and lines[j].lstrip().startswith(">"):
-        k = j
-        while k < n and lines[k].lstrip().startswith(">"):
-            k += 1
-        insert_at = k
-    else:
-        insert_at = h1_idx + 1
-
-    new_lines = lines[:insert_at] + ["", "[TOC]", ""] + lines[insert_at:]
-    return "\n".join(new_lines)
+            new_lines = lines[: i + 1] + ["", "[TOC]", ""] + lines[i + 1 :]
+            return "\n".join(new_lines)
+    return "[TOC]\n\n" + md_text
 
 
 def _highlight_code(code: str, lang: str) -> str:
@@ -230,6 +200,8 @@ class _FencedCodeExtension(Extension):
 def render_markdown_to_html(
     content: str,
     title: str | None = None,
+    header_html: str = "",
+    head_html: str = "",
 ) -> str:
     """
     Render a markdown string into a complete HTML document.
@@ -237,6 +209,10 @@ def render_markdown_to_html(
     :param content: blog markdown content, with or without YAML frontmatter.
     :param title: optional. If omitted, use the text of the first H1, or a
         default value if there is none.
+    :param header_html: HTML inserted right after the first ``</h1>`` (the
+        generated page header, see :func:`.page.render_page_header_html`).
+        Without an H1 it goes at the top of the body.
+    :param head_html: extra tags appended to ``<head>``.
     :return: a standalone HTML string that opens directly in a browser.
     """
     body_md = _insert_toc_marker(strip_frontmatter(content))
@@ -259,6 +235,13 @@ def render_markdown_to_html(
     )
 
     body_html = md.convert(body_md)
+    if header_html:
+        idx = body_html.find("</h1>")
+        if idx < 0:
+            body_html = header_html + body_html
+        else:
+            idx += len("</h1>")
+            body_html = body_html[:idx] + "\n" + header_html + body_html[idx:]
 
     if title is None:
         m = _H1_RE.search(body_md)
@@ -276,6 +259,7 @@ def render_markdown_to_html(
         f'<meta name="robots" content="{ROBOTS_META_CONTENT}">\n'
         f'<meta name="referrer" content="{REFERRER_META_CONTENT}">\n'
         f"<title>{title_safe}</title>\n"
+        f"{head_html}"
         "<style>\n"
         f"{_BASE_CSS}\n"
         f"{pygments_css}\n"

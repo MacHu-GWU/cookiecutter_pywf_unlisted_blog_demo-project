@@ -1,9 +1,8 @@
 ---
-blog_id: INVALID!!ID
+blog_id: "INVALID!!ID"
+description: "Some topic"
+created_at: "not-a-date"
+updated_at: "not-a-date"
 ---
 
 # A SubGroup Under Invalid Group
-
-> - **主题**: Some topic
-> - **更新时间**: not-a-date
-> - **本文链接**: not-a-link

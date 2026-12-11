@@ -46,6 +46,7 @@ import mimetypes
 from pathlib import Path
 
 from .constants import ALLOWED_PUBLIC_FILE_EXTS
+from .constants import RAW_MD_FILENAME
 from .logger import logger
 from .paths import path_enum
 
@@ -72,6 +73,7 @@ _EXPLICIT_CONTENT_TYPES: dict[str, str] = {
     ".gif": "image/gif",
     ".webp": "image/webp",
     ".svg": "image/svg+xml",
+    ".md": "text/markdown; charset=utf-8",
 }
 
 # Hard limit for a single-part PutObject. AWS / R2 actually allow 5 GB, but in a
@@ -90,10 +92,6 @@ def _guess_content_type(path: Path) -> str:
 
 def _md5_digest(data: bytes) -> bytes:
     return hashlib.md5(data).digest()
-
-
-def _md5_hex(data: bytes) -> str:
-    return hashlib.md5(data).hexdigest()
 
 
 # Three actions: missing remotely → create; remote ETag differs → update;
@@ -175,10 +173,20 @@ def _iter_local_files(dir_built: Path) -> T.Iterator[Path]:
        :data:`_ALLOWED_OBJECT_EXTS`. Even under ``<blog_id>/``, a file with the
        wrong suffix (``.DS_Store`` in a subdirectory included) is blocked. This
        keeps platform clutter and temp files from ever going live.
+
+       The one exception is the raw markdown, accepted by exact name
+       (:data:`~cookiecutter_pywf_unlisted_blog_demo.constants.RAW_MD_FILENAME`):
+       ``.md`` as an extension stays blocked, so a planning note such as
+       ``_plan.md`` never goes live even if it lands in the output.
     """
     for blog_dir in sorted(p for p in dir_built.iterdir() if p.is_dir()):
         for entry in sorted(blog_dir.iterdir()):
-            if entry.is_file() and entry.suffix.lower() in _ALLOWED_OBJECT_EXTS:
+            if not entry.is_file():
+                continue
+            if (
+                entry.name == RAW_MD_FILENAME
+                or entry.suffix.lower() in _ALLOWED_OBJECT_EXTS
+            ):
                 yield entry
 
 

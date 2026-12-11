@@ -42,6 +42,7 @@ dependencies = [
     "markdown>=3.6,<4.0", # markdown to HTML
     "pygments>=2.18,<3.0", # code highlighting in rendered pages
     "jinja2>=3.1.6,<4.0.0", # README.md emitter templates
+    "pyyaml>=6.0.2,<7.0.0", # YAML front matter
 ]
 
 # --- Optional dependencies (extras) ---

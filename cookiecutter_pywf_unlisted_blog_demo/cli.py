@@ -48,6 +48,7 @@ from .paths import path_enum
 from .init import init_blog as _init_blog
 from .init import init_group as _init_group
 from .init import init_subgroup as _init_subgroup
+from .migrate import migrate_metadata
 from .publisher import BuildArtifactsMissingError
 from .publisher import delete_r2_orphans
 from .publisher import publish_all_blogs
@@ -167,11 +168,15 @@ def _blog_doc_to_json(doc: BlogDoc) -> dict:
 
     return {
         "blog_id": _field_json(doc.metadata.blog_id),
+        "description": _field_json(doc.metadata.description),
+        "author": _field_json(doc.metadata.author),
+        "created_at": _field_json(doc.metadata.created_at),
+        "updated_at": _field_json(doc.metadata.updated_at),
         "h1": _field_json(doc.prop.h1),
-        "topic": _field_json(doc.prop.topic),
-        "author": _field_json(doc.prop.author),
-        "update_at": _field_json(doc.prop.update_at),
-        "link": _field_json(doc.prop.link),
+        "body": {
+            "status": doc.prop.body.status.value,
+            "error": doc.prop.body.error,
+        },
     }
 
 
@@ -305,23 +310,20 @@ class InitCli:
     def subgroup(
         self,
         path: str,
-        domain: str | None = None,
-        prefix: str | None = None,
+        description: str = "",
     ) -> None:
         """
         Initialize the README.md of a SubGroup folder.
 
         ``path`` may be absolute, repo-relative (``blogs/...``), or blogs-relative.
-        ``domain`` / ``prefix`` default to the config (:class:`.config.Config`).
+        Without ``description`` the field is written empty for you to fill in.
         """
         dir_path = resolve_subgroup_path(path)
-        config = _link_config(domain, prefix)
         try:
             readme = _init_subgroup(
                 dir_path,
                 h1=dir_path.name,
-                domain=config.r2_domain_name,
-                prefix=config.r2_prefix_name,
+                description=description,
             )
         except FileExistsError as e:
             print(str(e), file=sys.stderr)
@@ -331,26 +333,23 @@ class InitCli:
     def blog(
         self,
         path: str,
-        domain: str | None = None,
-        prefix: str | None = None,
         author: str = "UbdemoAuthor",
+        description: str = "",
     ) -> None:
         """
         Initialize the README.md of a Blog folder.
 
         ``path`` may be absolute, repo-relative (``blogs/...``), or blogs-relative.
-        ``domain`` / ``prefix`` default to the config (:class:`.config.Config`).
-        ``author`` defaults to ``UbdemoAuthor``.
+        ``author`` defaults to ``UbdemoAuthor``. Without ``description`` the
+        field is written empty for you to fill in.
         """
         dir_path = resolve_blog_path(path)
-        config = _link_config(domain, prefix)
         try:
             readme = _init_blog(
                 dir_path,
                 h1=dir_path.name,
-                domain=config.r2_domain_name,
-                prefix=config.r2_prefix_name,
                 author=author,
+                description=description,
             )
         except FileExistsError as e:
             print(str(e), file=sys.stderr)
@@ -422,17 +421,14 @@ class Cli:
 
     def repair_blog_ids(
         self,
-        domain: str | None = None,
-        prefix: str | None = None,
         dir_blogs: str | None = None,
-        with_index_html: bool = True,
         real_run: bool = False,
         verbose: bool = False,
         print_json: bool = True,
     ) -> None:
         """
-        Scan every ``.md`` under ``blogs/`` and repair its ``blog_id`` and
-        ``本文链接`` fields.
+        Scan every subgroup and blog README under ``blogs/`` and assign a
+        ``blog_id`` where it is missing or invalid.
 
         - A VALID ``blog_id`` is never touched (it never changes for life).
         - MISSING / INVALID ones get new IDs in bulk.
@@ -441,13 +437,9 @@ class Cli:
         :param verbose: If True, print the checks / changes file by file.
         :param print_json: If True (the default), print the final result JSON to stdout.
         """
-        config = _link_config(domain, prefix)
         try:
             report = _repair_blog_ids(
-                domain=config.r2_domain_name,
-                prefix=config.r2_prefix_name,
                 dir_blogs=Path(dir_blogs) if dir_blogs else None,
-                with_index_html=with_index_html,
                 real_run=real_run,
                 verbose=verbose,
             )
@@ -470,23 +462,14 @@ class Cli:
                         {
                             "path": u.path.absolute().as_uri(),
                             "level": u.level.value,
-                            "blog_id": (
-                                {"old": u.blog_id.old, "new": u.blog_id.new}
-                                if u.blog_id is not None
-                                else None
-                            ),
-                            "link": (
-                                {"old": u.link.old, "new": u.link.new}
-                                if u.link is not None
-                                else None
-                            ),
+                            "blog_id": {"old": u.blog_id.old, "new": u.blog_id.new},
                         }
                         for u in report.to_update
                     ],
                     "summary": {
                         "in_scope": report.in_scope,
                         "blog_id_generated": report.blog_id_generated_count(),
-                        "link_updated": report.link_updated_count(),
+                        "unreadable": [str(p) for p in report.unreadable],
                         "unchanged": report.in_scope - len(report.to_update),
                     },
                 }
@@ -494,6 +477,8 @@ class Cli:
 
     def update_subgroup(
         self,
+        domain: str | None = None,
+        prefix: str | None = None,
         dir_blogs: str | None = None,
         subgroups: str | list | tuple | None = None,
         real_run: bool = False,
@@ -509,7 +494,10 @@ class Cli:
         :param verbose: If True, print progress file by file.
         :param print_json: If True (the default), print the final result JSON to stdout.
         """
+        config = _link_config(domain, prefix)
         report = update_all_subgroups(
+            domain=config.r2_domain_name,
+            prefix=config.r2_prefix_name,
             dir_blogs=Path(dir_blogs) if dir_blogs else None,
             subgroups=_normalize_str_list(subgroups),
             real_run=real_run,
@@ -520,6 +508,10 @@ class Cli:
                 "⚠️  no such subgroup: " + ", ".join(report.unmatched),
                 file=sys.stderr,
             )
+        for path in report.unreadable:
+            print(
+                f"⚠️  front matter is not valid YAML, skipped: {path}", file=sys.stderr
+            )
         if print_json:
             _print_json(
                 {
@@ -527,6 +519,7 @@ class Cli:
                     "updated": report.updated_count,
                     "unchanged": report.unchanged_count,
                     "unmatched": report.unmatched,
+                    "unreadable": [str(p) for p in report.unreadable],
                     "items": [
                         {
                             "path": str(i.path),
@@ -540,31 +533,39 @@ class Cli:
 
     def generate_index(
         self,
+        domain: str | None = None,
+        prefix: str | None = None,
         dir_blogs: str | None = None,
         out: str = "",
     ) -> None:
         """
-        Parse all posts, extract title / topic / link, and generate an index markdown.
+        Parse all posts and write a local index markdown: title, link, description.
 
         :param dir_blogs: Blog source folder, ``PathEnum.dir_blogs`` by default.
         :param out: Output .md file path. An empty string (the default) writes to
             ``tmp/blog-index.md``; ``-`` prints to stdout.
         """
+        config = _link_config(domain, prefix)
         result = api.list_blogs(
             dir_blogs=Path(dir_blogs) if dir_blogs else None,
             valid_only=False,
         )
-        lines: list[str] = ["# Blogs Index 索引", ""]
+        lines: list[str] = ["# Blogs Index", ""]
         count = 0
         for _group, _subgroup, blog in result.flatten():
             h1 = blog.doc.prop.h1
-            link = blog.doc.prop.link
-            topic = blog.doc.prop.topic
-            if not (h1.is_valid and link.is_valid):
+            blog_id = blog.doc.metadata.blog_id
+            description = blog.doc.metadata.description
+            if not (h1.is_valid and blog_id.is_valid):
                 continue
             count += 1
-            topic_str = topic.value if topic.is_valid else "N/A"
-            lines.append(f"- [{h1.value}]({link.value.url}) | topic: {topic_str}")
+            url = build_blog_url(
+                blog_id=blog_id.value,
+                domain=config.r2_domain_name,
+                prefix=config.r2_prefix_name,
+            )
+            description_str = description.value if description.is_valid else "N/A"
+            lines.append(f"- [{h1.value}]({url}) | description: {description_str}")
 
         text = "\n".join(lines) + "\n"
 
@@ -576,10 +577,49 @@ class Cli:
             out_path.write_text(text, encoding="utf-8")
             print(f"Generated {count} entries → {out_path}")
 
+    def migrate_metadata(
+        self,
+        dir_blogs: str | None = None,
+        real_run: bool = False,
+        verbose: bool = False,
+        print_json: bool = True,
+    ) -> None:
+        """
+        Move the old metadata blockquote (主题 / 作者 / 更新时间 / 本文链接) of
+        every subgroup and blog README into the YAML front matter. Files
+        already in the new format are left alone.
+
+        :param real_run: False by default, meaning dry-run.
+        :param verbose: If True, print each file to stderr.
+        :param print_json: If True (the default), print the result JSON to stdout.
+        """
+        try:
+            report = migrate_metadata(
+                dir_blogs=Path(dir_blogs) if dir_blogs else None,
+                real_run=real_run,
+                verbose=verbose,
+            )
+        except (FileNotFoundError, OSError) as e:
+            _print_json({"error": type(e).__name__, "message": str(e)})
+            sys.exit(1)
+        if print_json:
+            _print_json(
+                {
+                    "real_run": report.real_run,
+                    "scanned": report.scanned,
+                    "migrated": [
+                        {"path": str(i.path), "level": i.level.value}
+                        for i in report.migrated
+                    ],
+                }
+            )
+
     # ------- build -------
 
     def build(
         self,
+        domain: str | None = None,
+        prefix: str | None = None,
         skip_invalid: bool = True,
         workers: int | None = None,
         real_run: bool = False,
@@ -599,8 +639,11 @@ class Cli:
             stderr.
         :param print_json: If True (the default), print the final result JSON to stdout.
         """
+        config = _link_config(domain, prefix)
         try:
             report = build_all_blogs(
+                domain=config.r2_domain_name,
+                prefix=config.r2_prefix_name,
                 workers=workers,
                 skip_invalid=skip_invalid,
                 real_run=real_run,
@@ -625,6 +668,7 @@ class Cli:
                         {"md_path": str(s.md_path), "reason": s.reason}
                         for s in report.skipped
                     ],
+                    "url_updated": [str(p) for p in report.url_updated],
                 }
             )
 

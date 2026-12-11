@@ -1,14 +1,16 @@
 # 三种 README 的字段契约
 
-> 管辖范围：frontmatter、属性区、索引页的结构，以及可以直接照抄的模板。目录怎么摆见 [01-repository-layout.md](01-repository-layout.md)，正文怎么写见 [04-writing-style.md](04-writing-style.md)。用户文档的对应部分在 `docs/source/02-Writing-A-Blog/index.rst`。
+> 管辖范围：YAML front matter、H1、索引页的结构，构建时自动加到页面上的东西，以及可以直接照抄的模板。目录怎么摆见 [01-repository-layout.md](01-repository-layout.md)，正文怎么写见 [04-writing-style.md](04-writing-style.md)。用户文档的对应部分在 `docs/source/02-Writing-A-Blog/index.rst`。
 
 三种 README.md 对应三种层级，格式各不相同。合规与否以 `mise run ubdemo-check-all` 为准，单个文件哪个字段出了问题用 `.venv/bin/ubdemo log <path>` 看。
+
+一句话概括：**结构化的东西全在 front matter 里，H1 下面只有作者写的正文。**
 
 ---
 
 ## 1. Group README
 
-只有标题和正文，没有 YAML frontmatter，不参与构建。
+只有 H1 和正文，**没有** YAML front matter，不参与构建。
 
 ```markdown
 # 示例分组
@@ -26,14 +28,13 @@
 
 ````markdown
 ---
-blog_id:
+blog_id: FuGJGUQsbWRiHawb
+description: "一两句话说明这个系列讲什么."
+created_at: "2026-11-29"
+updated_at: "2026-11-29"
 ---
 
 # 示例主题一
-
-> - **主题**: <一两句话说明这个系列讲什么>
-> - **更新时间**: <YYYY-MM-DD>
-> - **本文链接**: [LINK_PLACE_HOLDER](LINK_PLACE_HOLDER)
 
 系列介绍 ...
 
@@ -45,15 +46,14 @@ blog_id:
 
 结构说明：
 
-- **YAML frontmatter**：只有 `blog_id`。
+- **YAML front matter**：`blog_id`、`description`、`created_at`、`updated_at`。SubGroup 没有 `author`。
 - **H1**：系列名称。
-- **属性区**（紧跟 H1 的 blockquote）：主题、更新时间、本文链接。SubGroup 没有作者字段。
-- **正文**：对该系列的简要介绍。
-- **`## 文章目录`**：由 `mise run ubdemo-update-subgroup-real-run` 从本 subgroup 下的博文按目录名顺序重写，**不要手改**。没通过检查的博文（例如 `本文链接` 还是占位符）不会进目录。
+- **正文**：对该系列的简要介绍。H1 和正文之间不放任何元数据。
+- **`## 文章目录`**：由 `mise run ubdemo-update-subgroup-real-run` 从本 subgroup 下的博文按目录名顺序重写，链接由 `blog_id` 加配置里的域名和 prefix 算出，**不要手改**。`blog_id` 或 H1 还不合法的博文不会进目录。
 
 位置约束：**`## 文章目录` 必须是最后一个 section**，它下面不再有别的 H2。
 
-新建 SubGroup README 可以用 `.venv/bin/ubdemo init subgroup blogs/<group>/<subgroup>`，它会直接生成 `blog_id` 和链接，H1 先用目录名，之后手改。
+新建 SubGroup README 用 `.venv/bin/ubdemo init subgroup blogs/<group>/<subgroup> --description="..."`。它直接生成 `blog_id`，`created_at` 和 `updated_at` 填今天，H1 先用目录名，之后手改。不给 `--description` 时写成 `description: ""`，`check` 会一直报它，直到填上。
 
 ---
 
@@ -63,15 +63,14 @@ blog_id:
 
 ````markdown
 ---
-blog_id:
+blog_id: KiD5drreWe3gqKtd
+description: "1 到 2 句话描述本文讲什么."
+author: "UbdemoAuthor"
+created_at: "2026-11-29"
+updated_at: "2026-11-29"
 ---
 
 # 示例文章一: Markdown 渲染特性一览
-
-> - **主题**: <1 到 2 句话描述本文主题>
-> - **作者**: UbdemoAuthor
-> - **更新时间**: <YYYY-MM-DD>
-> - **本文链接**: [LINK_PLACE_HOLDER](LINK_PLACE_HOLDER)
 
 开篇导语 ...
 
@@ -88,36 +87,85 @@ blog_id:
 
 结构说明：
 
-- **YAML frontmatter**：只有 `blog_id`。
+- **YAML front matter**：`blog_id`、`description`、`author`、`created_at`、`updated_at`。
 - **H1**：博文标题，规则见 [03-heading.md](03-heading.md)。
-- **属性区**（紧跟 H1 的 blockquote）：主题、作者、更新时间、本文链接。
-- **正文**：主体内容。页面顶部的目录只收录 H2，由渲染器自动生成。
+- **正文**：紧跟 H1，开篇导语直接开始。页面顶部的目录只收录 H2，由渲染器自动生成。
+
+新建 Blog README 用 `.venv/bin/ubdemo init blog blogs/<group>/<subgroup>/<NN>-<slug> --description="..."`（`--author` 默认 `UbdemoAuthor`）。手写也可以：`blog_id:` 留空，其余照上面的模板。
 
 ---
 
 ## 4. 字段的填写规则
 
-**`blog_id`**。新建博客时**留空**，写成 `blog_id:` 后面不跟任何东西，`mise run ubdemo-repair-blog-ids-real-run` 会生成并回写。**已经有值的永远不要修改**，它决定了博客的公开 URL，改了等于让已发布的链接失效。删掉的博文，它的 `blog_id` 也不能再给别的博文用。
+front matter 的字段**顺序固定**：`blog_id`、`url`、`description`、`author`（仅 blog）、`created_at`、`updated_at`。工具回写时（repair、update-subgroup、migrate）会按这个顺序和下面的引号规则重新规整 front matter，正文一个字节都不动。
 
-**本文链接**。新文件写 `[LINK_PLACE_HOLDER](LINK_PLACE_HOLDER)`，不要手填 URL。repair 会把它改写成 `https://<domain>/<prefix>/<blog_id>/index.html`（本仓库是 `https://ubdemo-blogs.example.com/ubdemo-prefix/blogs/<blog_id>/index.html`）。已经是真实 URL 的也不要手改，域名或 prefix 变了重跑 repair 即可。
+**引号**。`blog_id` 和 `url` 写裸值；其余字段一律用双引号包起来。`description` 里经常有冒号、逗号这类会让 YAML 出错的字符，加引号最省心；值里要出现双引号时写成 `\"`。日期不加引号 YAML 也认，但工具回写时会加上。
 
-**作者**。默认填 `UbdemoAuthor`，除非用户另有指定。
+| 字段 | 存什么 | 谁写 | 什么时候变 |
+| :--- | :--- | :--- | :--- |
+| `blog_id` | 16 位随机 ID，决定公开 URL | `init` 生成，或留空让 `repair-blog-ids` 生成 | **有值后永不修改** |
+| `url` | 本页自己的公开链接，给人在本地打开 README 时看 | **只由构建写**，紧跟在 `blog_id` 下一行 | 每次构建按当前域名和 prefix 刷新 |
+| `description` | 一到两句话：这篇（这个系列）讲什么 | 作者 / agent | 内容方向变了才改 |
+| `author` | 页面上显示的作者名，仅 blog | `init`（默认 `UbdemoAuthor`），或手写 | 基本不变 |
+| `created_at` | `YYYY-MM-DD`，文档创建那天 | `init` 填今天，或手写 | **永不改** |
+| `updated_at` | `YYYY-MM-DD`，正文最后一次改动那天 | `init` 填今天；之后每次改正文时手动改成当天 | 正文（H1 或 body）变了就改 |
 
-**更新时间**。填当天日期，格式 `YYYY-MM-DD`。改一篇老博文时也要更新成当天。
+**`blog_id`**。手写新文件时**留空**，写成 `blog_id:` 后面不跟任何东西，`mise run ubdemo-repair-blog-ids-real-run` 会生成并回写。**已经有值的永远不要修改**，它决定了页面的公开 URL，改了等于让已发布的链接失效。删掉的博文，它的 `blog_id` 也不能再给别的博文用。
 
-**主题**。一到两句话。系列博文的主题抄 `_plan.md` 篇目总览表里那句，改了就两边一起改。
+**`description`**。一到两句话。系列博文的 `description` 抄 `_plan.md` 篇目总览表里 `description` 列那句，改了就两边一起改。构建时它显示在页面标题下面，也进 `<meta name="description">`，所以要能单独读懂。空串 `""` 是 INVALID，`check` 会报。
+
+**`author`**。默认 `UbdemoAuthor`，除非用户另有指定。
+
+**`created_at` 与 `updated_at`**。只改 front matter（例如修正 `description`）或只由工具重算 `## 文章目录`，不算正文改动，`updated_at` 可以不动。改错别字也是改正文，改成当天。
+
+**`url`：只由构建写，永远不要手写。** 形如 `https://<domain>/<prefix>/<blog_id>/index.html`（本仓库是 `https://ubdemo-blogs.example.com/ubdemo-prefix/blogs/<blog_id>/index.html`）。每次 `build` 在渲染前把它写到 `blog_id` 正下方，已有的就按当前配置刷新。它只是给人看的副本：在编辑器、Quick Look、Alfred 里打开 README 就能看到页面地址。程序从不读它，页面上的链接始终由 `blog_id` 加配置现算，所以它就算过期也不会让页面出错，下次构建自动改对。新文件还没构建过时没有 `url`，这不算错误，`check` 不报。还没构建时要拿链接，跑 `mise exec -- .venv/bin/ubdemo build-blog-url <blog_id>`。
 
 ---
 
-## 5. Data Model
+## 5. 构建时自动加到页面上的东西
 
-Pydantic 模型定义在 `cookiecutter_pywf_unlisted_blog_demo/models.py`，parser 据此解析 README.md。每个字段都是 `DocField`，携带三态（`MISSING` / `INVALID` / `VALID`）：parser 永远成功、永远返回结果，由上层决定怎么处理。这就是 `ubdemo log` 能把每个字段的状态都打出来的原因。
+下面这些只出现在构建产物里，**永远不要手写进 README.md**：
+
+- **页面信息卡片**，插在 H1 正下方，一张卡片里依次是：
+    - 一列信息：主题（`description`）、作者、发布于（`created_at`）、更新于（`updated_at`）、本文链接（SubGroup 页叫本系列链接）。front matter 里为空或不合法的字段那一行不显示。
+    - **AI 伴读**，作为最后一行，带 `📖🤖 AI 伴读` 徽标的彩色渐变行。
+    - 一排按钮：`ID <blog_id>`（点了复制 ID）、`Copy link`（复制本页链接）、`Copy raw link`（复制本页 markdown 原文的链接）、`Copy share text`（把 H1 加上面那列信息拼成一段 markdown 复制，用来发给别人；不含 AI 伴读那一行）、`raw ↗`（打开原文）。
+- **AI 伴读的提示词**：博文页写「用 AI 读这篇文章, 或者边读边问」，提示词只指向这篇自己的 `index.md`；SubGroup 页写「让 AI 带你读完这个系列」，提示词列出本系列每一篇的 `index.md`，篇目和 `## 文章目录` 完全一致。提示词定义在 `cookiecutter_pywf_unlisted_blog_demo/constants.py`。
+- **`index.md`**，和 `index.html` 放在同一个 `<blog_id>/` 目录，是源 README.md 的逐字拷贝，一起发布到 R2，给 AI 和 raw 按钮读。front matter 也在里面，所以 `description` 和 `author` 会被公开读到，写的时候当作公开内容。
+
+**手写 AI 伴读链接是 INVALID。** 正文里出现 `https://mini-tools.easyscalecloud.com/tools/chatbot-deeplink-fallback#q=` 这个前缀，parser 会把 `body` 标成 INVALID，`check` 报错。构建已经加了，再手写一份只会重复、而且会过期。
+
+同理，不要在正文开头手写作者、日期、链接这类元信息，也不要手写「让 AI 带你读」之类的引导语，页面头部已经有了。
+
+`_plan.md` 和博客目录下的任何其他 `.md` 都**不会**被拷贝或发布，只有 README.md 以 `index.md` 的名字出去。
 
 ---
 
-## 6. 设计动因
+## 6. 从旧格式迁移
 
-- **`blog_id` 放 frontmatter**：程序可以快速提取，又不会出现在渲染后的页面上。
-- **属性放 blockquote**：在 GitHub 上渲染成灰色引用块，人一眼能区分属性和正文；parser 按位置提取。
-- **「本文链接」回写到源文件**：编辑已发布的博文时可以直接点开线上版本，不用记 URL。
-- **Group 没有 `blog_id`**：它不参与构建，不会被发布。
+旧格式把字段写在 H1 下面的 blockquote 里（`> - **主题**`、`> - **作者**`、`> - **更新时间**`、`> - **本文链接**`），front matter 只有 `blog_id`。现在不再接受这种写法：H1 下的 blockquote 会被当成正文原样渲染，front matter 缺字段 `check` 会报。
+
+遇到旧格式的文件，跑一次迁移，不要手改：
+
+```bash
+mise run ubdemo-migrate-metadata             # dry-run：列出还是旧格式的 README
+mise run ubdemo-migrate-metadata-real-run    # 真正改写
+```
+
+映射：主题 → `description`，作者 → `author`，更新时间 → `created_at` 和 `updated_at`（旧格式没有创建日期，两个都填它），本文链接 → 丢弃。SubGroup 上旧的手写「让 AI 带你读完这个系列」那一行也会被删掉。迁移可以重复跑，已经是新格式的文件不动。
+
+---
+
+## 7. Data Model
+
+Pydantic 模型定义在 `cookiecutter_pywf_unlisted_blog_demo/models.py`：`metadata`（front matter 字段）和 `prop`（H1、正文，SubGroup 还有 `toc`）。每个字段都是 `DocField`，携带三态（`MISSING` / `INVALID` / `VALID`）：parser 永远成功、永远返回结果，由上层决定怎么处理。这就是 `ubdemo log` 能把每个字段的状态都打出来的原因。
+
+---
+
+## 8. 设计动因
+
+- **结构化字段全放 front matter**：程序一次 YAML 解析就拿到，在 GitHub 上也不会混进正文；正文只剩作者写的东西，渲染器不用猜哪段是元数据。
+- **`url` 存一份，但只由构建维护**：在本地打开 README 时能直接看到页面地址，用 Alfred 之类的文件搜索就够了，不必另建索引。冗余的风险是过期，所以人不手写，构建每次都刷新；程序也从不读它，链接始终由 `blog_id` 加配置现算。域名或 prefix 变了，重新构建一次所有 README 就都更新了。
+- **页面头部和 AI 伴读由构建生成**：每页一致，提示词改了只改 `constants.py` 一处。
+- **`index.md` 只发 README 本身**：AI 读原文比读 HTML 便宜可靠；规划笔记、草稿不会因此泄露。
+- **Group 没有 front matter**：它不参与构建，不会被发布。

@@ -91,28 +91,42 @@ class Link(BaseModel):
 
 
 # ============================================================================
-# Metadata — YAML frontmatter (only SubGroup and Blog have it)
+# Metadata — YAML front matter (only SubGroup and Blog have it)
 # ============================================================================
 
 
 class BaseMetadata(BaseModel):
-    """YAML frontmatter fields shared by SubGroup and Blog."""
+    """
+    YAML front matter fields shared by SubGroup and Blog.
+
+    Everything structured about a document lives here; the markdown body holds
+    only what the author writes. ``url``, the page's own public link, is a copy
+    for people reading the file; the build writes it (see :mod:`.url_field`)
+    and always derives the link from ``blog_id`` and the config instead of
+    reading it.
+    """
 
     # fmt: off
-    blog_id: DocField[str] = DocField()
+    blog_id: DocField[str] = DocField()  #: Permanent random ID.
+    url: DocField[str] = DocField()  #: Own public link, written by the build.
+    description: DocField[str] = DocField()  #: One or two sentences on what the document covers.
+    created_at: DocField[date] = DocField()  #: Day the document was created.
+    updated_at: DocField[date] = DocField()  #: Last day the body changed.
     # fmt: on
 
 
 class SubGroupMetadata(BaseMetadata):
-    """YAML frontmatter of the SubGroup level."""
+    """YAML front matter of the SubGroup level."""
 
     pass
 
 
 class BlogMetadata(BaseMetadata):
-    """YAML frontmatter of the Blog level."""
+    """YAML front matter of the Blog level, with an extra author field."""
 
-    pass
+    # fmt: off
+    author: DocField[str] = DocField()  #: Author name shown on the page.
+    # fmt: on
 
 
 # ============================================================================
@@ -121,40 +135,32 @@ class BlogMetadata(BaseMetadata):
 
 
 class BaseProperty(BaseModel):
-    """Properties shared by SubGroup and Blog."""
+    """The markdown part of a document: the H1 title and the body."""
 
     # fmt: off
-    h1: DocField[str] = DocField()
-    topic: DocField[str] = DocField()
-    update_at: DocField[date] = DocField()
-    link: DocField[Link] = DocField()
-    body: DocField[str] = DocField()
+    h1: DocField[str] = DocField()  #: The single H1 title.
+    body: DocField[str] = DocField()  #: Everything after the H1, byte for byte.
     # fmt: on
 
 
-class GroupProperty(BaseModel):
+class GroupProperty(BaseProperty):
     """Group-level properties: organizational only, just a title and a body."""
 
-    # fmt: off
-    h1: DocField[str] = DocField()
-    body: DocField[str] = DocField()
-    # fmt: on
+    pass
 
 
 class SubGroupProperty(BaseProperty):
     """SubGroup-level properties, including the table of contents."""
 
     # fmt: off
-    toc: DocField[list[Link]] = DocField()
+    toc: DocField[list[Link]] = DocField()  #: Entries of the generated 文章目录 section.
     # fmt: on
 
 
 class BlogProperty(BaseProperty):
-    """Blog-level properties, with an extra author field."""
+    """Blog-level properties."""
 
-    # fmt: off
-    author: DocField[str] = DocField()
-    # fmt: on
+    pass
 
 
 # ============================================================================

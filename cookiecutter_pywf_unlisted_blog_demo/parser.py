@@ -7,6 +7,10 @@ Three public functions: :func:`parse_group`, :func:`parse_subgroup`,
 :func:`parse_blog`. Each takes a markdown string and returns the matching Doc
 model. Every field is tri-state (:class:`~.models.FieldStatusEnum`), so a
 result comes back however "broken" the document is.
+
+A document is: YAML front matter (subgroup and blog only), one H1, then the
+body. All structured fields live in the front matter; the body is kept byte for
+byte.
 """
 
 from __future__ import annotations
@@ -14,11 +18,16 @@ from __future__ import annotations
 import typing as T
 import re
 from datetime import date
+from datetime import datetime
 
+import yaml
+
+from .constants import AI_READER_BASE_URL
 from .constants import BLOG_ID_CHARSET
 from .constants import BLOG_ID_LENGTH
+from .constants import FRONTMATTER_DELIMITER
 from .constants import INDEX_PAGE_TOC_HEADING
-from .constants import PropertyKeyEnum
+from .constants import MetadataKeyEnum
 from .models import BlogDoc
 from .models import BlogMetadata
 from .models import BlogProperty
@@ -33,31 +42,13 @@ from .models import SubGroupProperty
 
 _BLOG_ID_CHARSET_SET = frozenset(BLOG_ID_CHARSET)
 
-# Search limit for the closing `---` of the frontmatter.
-# Why 30: the frontmatter usually holds only the blog_id line (3 lines with the
-# delimiters), but leaves room for fields that may be added later (tags /
-# category / ...). 30 lines is far more than needed, and avoids scanning tens
-# of thousands of lines in a large file that has no closing `---`.
+# Search limit for the closing `---` of the front matter. The front matter holds
+# five short fields; 30 lines leaves room and avoids scanning a large file that
+# has no closing `---`.
 _FRONTMATTER_SEARCH_LIMIT = 30
-
-_BLOG_ID_FRONTMATTER_RE = re.compile(r"^blog_id\s*:\s*(\S+)\s*$")
-
-# Generic blockquote field: `> - **<key>**: <value>`. <key> contains no `*`.
-_QUOTE_FIELD_RE = re.compile(r"^>\s*-\s*\*\*([^*]+)\*\*\s*[:：]\s*(.*?)\s*$")
-
-# Markdown link: `[text](url)`.
-_LINK_RE = re.compile(r"^\[([^\]]*)\]\(([^)]+)\)$")
 
 # TOC entry: `- [title](url)`.
 _TOC_ENTRY_RE = re.compile(r"^-\s*\[([^\]]*)\]\(([^)]+)\)$")
-
-# Blockquote field name (Chinese) -> attribute name.
-_QUOTE_KEY_TO_FIELD: T.Dict[str, str] = {
-    PropertyKeyEnum.topic.value: "topic",
-    PropertyKeyEnum.author.value: "author",
-    PropertyKeyEnum.update_at.value: "update_at",
-    PropertyKeyEnum.link.value: "link",
-}
 
 _TOC_HEADING_LINE = f"## {INDEX_PAGE_TOC_HEADING}"
 
@@ -69,9 +60,9 @@ _TOC_HEADING_LINE = f"## {INDEX_PAGE_TOC_HEADING}"
 
 class _RawParts(T.NamedTuple):
     # fmt: off
-    blog_id_raw: str | None
+    frontmatter: dict[str, T.Any] | None  # None: no front matter block at all
+    frontmatter_error: str | None  # set when the block is not a YAML mapping
     h1_raw: str | None
-    quote_raw: dict[str, str]
     body: str
     # fmt: on
 
@@ -79,29 +70,38 @@ class _RawParts(T.NamedTuple):
 def _extract_frontmatter(
     stripped: list[str],
     cursor: int,
-) -> tuple[str | None, int]:
-    """Extract ``blog_id`` from the ``---`` fenced block.
+) -> tuple[dict[str, T.Any] | None, str | None, int]:
+    """Parse the ``---`` fenced YAML block at the top of the file.
 
-    :returns: ``(blog_id_raw, new_cursor)``. If there is no closing ``---``,
-        returns ``(None, original cursor)``, treated as no frontmatter.
+    :returns: ``(mapping, error, new_cursor)``. ``mapping`` is ``None`` when the
+        file has no front matter (no opening ``---``, or no closing ``---``
+        within the search limit); ``error`` is set when the block exists but is
+        not a YAML mapping.
     """
-    if not stripped or stripped[cursor] != "---":
-        return None, cursor
+    if not stripped or stripped[cursor] != FRONTMATTER_DELIMITER:
+        return None, None, cursor
 
-    blog_id_raw: str | None = None
     close_idx: int | None = None
     limit = min(len(stripped), _FRONTMATTER_SEARCH_LIMIT + 1)
     for i in range(cursor + 1, limit):
-        if stripped[i] == "---":
+        if stripped[i] == FRONTMATTER_DELIMITER:
             close_idx = i
             break
-        m = _BLOG_ID_FRONTMATTER_RE.match(stripped[i])
-        if m:
-            blog_id_raw = m.group(1)
+    if close_idx is None:
+        return None, None, cursor
 
-    if close_idx is not None:
-        return blog_id_raw, close_idx + 1
-    return None, cursor
+    text = "\n".join(stripped[cursor + 1 : close_idx])
+    try:
+        data = yaml.safe_load(text)
+    # PyYAML raises ValueError / TypeError for some well-formed but impossible
+    # values (e.g. the date 2026-13-40), not only YAMLError.
+    except (yaml.YAMLError, ValueError, TypeError) as e:
+        return {}, f"front matter is not valid YAML: {e}", close_idx + 1
+    if data is None:
+        data = {}
+    if not isinstance(data, dict):
+        return {}, "front matter is not a YAML mapping", close_idx + 1
+    return data, None, close_idx + 1
 
 
 def _extract_h1(
@@ -119,29 +119,6 @@ def _extract_h1(
     return None, cursor
 
 
-def _extract_quote_fields(
-    stripped: list[str],
-    cursor: int,
-) -> tuple[dict[str, str], int]:
-    """Skip blank lines, then extract blockquote property lines (``> - **key**: value``).
-
-    :returns: ``(field_map, new_cursor)``.
-    """
-    while cursor < len(stripped) and stripped[cursor] == "":
-        cursor += 1
-    quote_raw: dict[str, str] = {}
-    while cursor < len(stripped) and stripped[cursor].startswith(">"):
-        m = _QUOTE_FIELD_RE.match(stripped[cursor])
-        if m:
-            key = m.group(1).strip()
-            value = m.group(2)
-            field_name = _QUOTE_KEY_TO_FIELD.get(key)
-            if field_name and field_name not in quote_raw:
-                quote_raw[field_name] = value
-        cursor += 1
-    return quote_raw, cursor
-
-
 def _compute_body(text: str, raw_lines: list[str], cursor: int) -> str:
     """Locate the body start from the raw length of all lines before ``cursor``, and slice off the rest."""
     body_offset = sum(len(line) for line in raw_lines[:cursor])
@@ -152,27 +129,25 @@ def _parse_raw(text: str) -> _RawParts:
     """
     Extract the raw parts of a markdown text, in this order:
 
-    1. Frontmatter (``---`` fenced, scanned for ``blog_id``).
+    1. Front matter (``---`` fenced YAML).
     2. H1 (``# ...``).
-    3. Blockquote (``> - **key**: value``).
-    4. Body (the remaining characters, byte-for-byte as is).
+    3. Body (the remaining characters, byte-for-byte as is).
     """
-    # keepends=True keeps each line's original line ending (LF / CRLF), so
-    # body_offset can be computed exactly with sum(len(line)). The body keeps
+    # keepends=True keeps each line's original line ending (LF / CRLF), so the
+    # body offset can be computed exactly with sum(len(line)). The body keeps
     # its original format, and a parser -> emitter round trip adds no
     # line-ending differences.
     raw_lines = text.splitlines(keepends=True)
     stripped = [ln.rstrip("\r\n") for ln in raw_lines]
 
-    blog_id_raw, cursor = _extract_frontmatter(stripped, 0)
+    frontmatter, frontmatter_error, cursor = _extract_frontmatter(stripped, 0)
     h1_raw, cursor = _extract_h1(stripped, cursor)
-    quote_raw, cursor = _extract_quote_fields(stripped, cursor)
     body = _compute_body(text, raw_lines, cursor)
 
     return _RawParts(
-        blog_id_raw=blog_id_raw,
+        frontmatter=frontmatter,
+        frontmatter_error=frontmatter_error,
         h1_raw=h1_raw,
-        quote_raw=quote_raw,
         body=body,
     )
 
@@ -220,16 +195,22 @@ def _split_toc(body: str) -> tuple[str, list[str] | None]:
 # ============================================================================
 
 
-def _build_blog_id(raw: str | None) -> DocField[str]:
-    if raw is None:
-        return DocField(status=FieldStatusEnum.MISSING)
-    if len(raw) == BLOG_ID_LENGTH and all(ch in _BLOG_ID_CHARSET_SET for ch in raw):
-        return DocField(status=FieldStatusEnum.VALID, raw=raw, value=raw)
+def _invalid(raw: T.Any, error: str) -> DocField:
     return DocField(
         status=FieldStatusEnum.INVALID,
-        raw=raw,
-        error=f"not a valid blog_id (charset/length): {raw!r}",
+        raw=None if raw is None else str(raw),
+        error=error,
     )
+
+
+def _build_blog_id(raw: T.Any) -> DocField[str]:
+    if raw is None:
+        return DocField(status=FieldStatusEnum.MISSING)
+    # A blog_id made only of digits would load as an int; compare as text.
+    text = str(raw)
+    if len(text) == BLOG_ID_LENGTH and all(ch in _BLOG_ID_CHARSET_SET for ch in text):
+        return DocField(status=FieldStatusEnum.VALID, raw=text, value=text)
+    return _invalid(text, f"not a valid blog_id (charset/length): {text!r}")
 
 
 def _build_h1(raw: str | None) -> DocField[str]:
@@ -241,62 +222,91 @@ def _build_h1(raw: str | None) -> DocField[str]:
     return DocField(status=FieldStatusEnum.VALID, raw=raw, value=value)
 
 
-def _build_nonempty_str(raw: str | None, name: str) -> DocField[str]:
-    """Generic builder for non-empty string fields (topic, author)."""
+def _build_nonempty_str(raw: T.Any, name: str) -> DocField[str]:
+    """Generic builder for non-empty string fields (url, description, author)."""
     if raw is None:
         return DocField(status=FieldStatusEnum.MISSING)
+    if not isinstance(raw, str):
+        return _invalid(raw, f"{name} is not a string: {raw!r}")
     value = raw.strip()
     if not value:
-        return DocField(status=FieldStatusEnum.INVALID, raw=raw, error=f"empty {name}")
+        return _invalid(raw, f"empty {name}")
     return DocField(status=FieldStatusEnum.VALID, raw=raw, value=value)
 
 
-def _build_update_at(raw: str | None) -> DocField[date]:
+def _build_date(raw: T.Any, name: str) -> DocField[date]:
+    """``YYYY-MM-DD``, quoted (a string) or unquoted (YAML loads a date)."""
     if raw is None:
         return DocField(status=FieldStatusEnum.MISSING)
-    text = raw.strip()
+    if isinstance(raw, datetime):
+        return _invalid(raw, f"{name} must be a date without a time: {raw!r}")
+    if isinstance(raw, date):
+        return DocField(status=FieldStatusEnum.VALID, raw=raw.isoformat(), value=raw)
+    text = str(raw).strip()
     try:
         d = date.fromisoformat(text)
     except ValueError as e:
-        return DocField(
-            status=FieldStatusEnum.INVALID,
-            raw=raw,
-            error=f"not a valid YYYY-MM-DD date: {text!r} ({e})",
-        )
-    return DocField(status=FieldStatusEnum.VALID, raw=raw, value=d)
+        return _invalid(raw, f"{name} is not a valid YYYY-MM-DD date: {text!r} ({e})")
+    return DocField(status=FieldStatusEnum.VALID, raw=text, value=d)
 
 
-def _build_link(raw: str | None) -> DocField[Link]:
-    """Parse ``[title](url)`` → ``DocField[Link]``."""
-    if raw is None:
-        return DocField(status=FieldStatusEnum.MISSING)
-    text = raw.strip()
-    m = _LINK_RE.match(text)
-    if not m:
-        return DocField(
-            status=FieldStatusEnum.INVALID,
-            raw=raw,
-            error=f"not a markdown link `[text](url)`: {text!r}",
+def _metadata_kwargs(raw: _RawParts, with_author: bool) -> dict[str, DocField]:
+    """Build every metadata field from the front matter."""
+    keys = [
+        MetadataKeyEnum.blog_id,
+        MetadataKeyEnum.url,
+        MetadataKeyEnum.description,
+        MetadataKeyEnum.created_at,
+        MetadataKeyEnum.updated_at,
+    ]
+    if with_author:
+        keys.append(MetadataKeyEnum.author)
+    if raw.frontmatter_error is not None:
+        # A broken block makes every field unreadable; report it on each one.
+        return {k.value: _invalid(None, raw.frontmatter_error) for k in keys}
+    fm = raw.frontmatter or {}
+    kwargs: dict[str, DocField] = {
+        MetadataKeyEnum.blog_id.value: _build_blog_id(
+            fm.get(MetadataKeyEnum.blog_id.value)
+        ),
+        MetadataKeyEnum.url.value: _build_nonempty_str(
+            fm.get(MetadataKeyEnum.url.value), "url"
+        ),
+        MetadataKeyEnum.description.value: _build_nonempty_str(
+            fm.get(MetadataKeyEnum.description.value), "description"
+        ),
+        MetadataKeyEnum.created_at.value: _build_date(
+            fm.get(MetadataKeyEnum.created_at.value), "created_at"
+        ),
+        MetadataKeyEnum.updated_at.value: _build_date(
+            fm.get(MetadataKeyEnum.updated_at.value), "updated_at"
+        ),
+    }
+    if with_author:
+        kwargs[MetadataKeyEnum.author.value] = _build_nonempty_str(
+            fm.get(MetadataKeyEnum.author.value), "author"
         )
-    title = m.group(1)
-    url = m.group(2)
-    if not url.startswith(("http://", "https://")):
-        return DocField(
-            status=FieldStatusEnum.INVALID,
-            raw=raw,
-            error=f"link URL not http(s): {url!r}",
-        )
-    return DocField(
-        status=FieldStatusEnum.VALID,
-        raw=raw,
-        value=Link(title=title, url=url),
-    )
+    return kwargs
 
 
 def _build_body(raw: str) -> DocField[str]:
-    """Body field: VALID if non-empty, MISSING if empty."""
-    if not raw:
+    """
+    Body field: VALID if it has any non-blank text, MISSING otherwise (a body
+    that is only blank lines counts as empty).
+
+    INVALID if it contains a hand-written AI reader link: the build adds that
+    link to every page, so one in the source would show up twice and go stale.
+    The value is kept, so the emitter writes the body back unchanged.
+    """
+    if not raw.strip():
         return DocField(status=FieldStatusEnum.MISSING)
+    if AI_READER_BASE_URL in raw:
+        return DocField(
+            status=FieldStatusEnum.INVALID,
+            raw=raw,
+            value=raw,
+            error="hand-written AI reader link in the body; the build adds it, remove it",
+        )
     return DocField(status=FieldStatusEnum.VALID, raw=raw, value=raw)
 
 
@@ -325,12 +335,24 @@ def _build_toc(toc_raw_lines: list[str] | None) -> DocField[list[Link]]:
 # ============================================================================
 
 
+def frontmatter_error(content: str) -> str | None:
+    """
+    Why the front matter of ``content`` cannot be read, or ``None`` if it can
+    (or if there is none).
+
+    Code that writes a README back (repair, update-subgroup, migrate) must skip
+    a file with an unreadable front matter: re-emitting it would drop what the
+    author typed, because none of its fields could be parsed.
+    """
+    return _parse_raw(content).frontmatter_error
+
+
 def parse_group(content: str) -> GroupDoc:
     """Parse Group-level markdown. Never raises.
 
     A Group exists only for organization and takes no part in the build.
-    Only the H1 title and the body are parsed; frontmatter and blockquote
-    are ignored.
+    Only the H1 title and the body are parsed; a front matter block, if any,
+    is skipped.
     """
     raw = _parse_raw(content)
     return GroupDoc(
@@ -346,12 +368,9 @@ def parse_subgroup(content: str) -> SubGroupDoc:
     raw = _parse_raw(content)
     body_before, toc_raw_lines = _split_toc(raw.body)
     return SubGroupDoc(
-        metadata=SubGroupMetadata(blog_id=_build_blog_id(raw.blog_id_raw)),
+        metadata=SubGroupMetadata(**_metadata_kwargs(raw, with_author=False)),
         prop=SubGroupProperty(
             h1=_build_h1(raw.h1_raw),
-            topic=_build_nonempty_str(raw.quote_raw.get("topic"), "topic"),
-            update_at=_build_update_at(raw.quote_raw.get("update_at")),
-            link=_build_link(raw.quote_raw.get("link")),
             body=_build_body(body_before),
             toc=_build_toc(toc_raw_lines),
         ),
@@ -362,13 +381,9 @@ def parse_blog(content: str) -> BlogDoc:
     """Parse Blog-level markdown. Never raises."""
     raw = _parse_raw(content)
     return BlogDoc(
-        metadata=BlogMetadata(blog_id=_build_blog_id(raw.blog_id_raw)),
+        metadata=BlogMetadata(**_metadata_kwargs(raw, with_author=True)),
         prop=BlogProperty(
             h1=_build_h1(raw.h1_raw),
-            topic=_build_nonempty_str(raw.quote_raw.get("topic"), "topic"),
-            author=_build_nonempty_str(raw.quote_raw.get("author"), "author"),
-            update_at=_build_update_at(raw.quote_raw.get("update_at")),
-            link=_build_link(raw.quote_raw.get("link")),
             body=_build_body(raw.body),
         ),
     )

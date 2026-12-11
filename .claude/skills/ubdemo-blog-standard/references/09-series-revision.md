@@ -179,9 +179,9 @@
 mise run ubdemo-repair-blog-ids-real-run && mise run ubdemo-update-subgroup-real-run
 ```
 
-顺序不能反：博文的 `本文链接` 还是占位符时不会进目录。
+顺序不能反：`blog_id` 还是空的博文不会进目录。
 
-4. 改动过的每一篇，更新时间改成当天。
+4. 改动过正文的每一篇，front matter 的 `updated_at` 改成当天（`created_at` 不动）。
 5. **把这次定下来的结论写进 `_plan.md` 第 4 节**：术语表、读者水位、排序判据、没改完的待办。
 
 ---

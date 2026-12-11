@@ -1,10 +1,9 @@
 ---
-blog_id: INVALID!!ID
+blog_id: "INVALID!!ID"
+description: "A topic"
+author: "Eve"
+created_at: "not-a-date"
+updated_at: "not-a-date"
 ---
 
 # Some Blog Title
-
-> - **主题**: A topic
-> - **作者**: Eve
-> - **更新时间**: not-a-date
-> - **本文链接**: broken-link

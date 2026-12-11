@@ -2,7 +2,7 @@
 name: ubdemo-cloud-maintain
 description: 博客构建与发布维护助手。交互式引导用户完成 repair、update-subgroup、build、publish、delete-orphans：agent 先跑 dry-run 给用户看报告；本地 real-run 经用户同意后由 agent 跑，写 R2 的 real-run 一律只打印命令，由用户自己执行。
 disable-model-invocation: true
-allowed-tools: Read, Bash(mise run ubdemo-all), Bash(mise run ubdemo-repair-blog-ids*), Bash(mise run ubdemo-update-subgroup*), Bash(mise run ubdemo-build*), Bash(mise run ubdemo-publish), Bash(mise run ubdemo-delete-orphans), Bash(mise run ubdemo-check-*)
+allowed-tools: Read, Bash(mise run ubdemo-all), Bash(mise run ubdemo-repair-blog-ids*), Bash(mise run ubdemo-update-subgroup*), Bash(mise run ubdemo-build*), Bash(mise run ubdemo-publish), Bash(mise run ubdemo-delete-orphans), Bash(mise run ubdemo-check-*), Bash(mise run ubdemo-migrate-metadata*)
 ---
 
 # 博客构建与发布维护助手
@@ -19,9 +19,9 @@ allowed-tools: Read, Bash(mise run ubdemo-all), Bash(mise run ubdemo-repair-blog
 你想做什么？
 
 1. 一键发布：repair → update-subgroup → build → publish 全流程
-2. 修复 blog_id 和链接：为新博文分配 ID，修复本文链接
+2. 补 blog_id：为新博文和新 SubGroup 分配 ID
 3. 更新索引页：重算所有 SubGroup 的文章目录
-4. 构建 HTML：把 markdown 渲染到 tmp/blogs/
+4. 构建 HTML：把 markdown 渲染到 tmp/blogs/（每页 index.html + index.md + 资源文件）
 5. 上传到 R2：把构建产物同步上传到 bucket
 6. 清理 R2 孤儿：删除 bucket 里有但本地没有的对象（破坏性）
 
@@ -35,7 +35,7 @@ allowed-tools: Read, Bash(mise run ubdemo-all), Bash(mise run ubdemo-repair-blog
 | 操作 | dry-run（agent 跑） | real-run | 谁跑 real-run |
 | :--- | :--- | :--- | :--- |
 | 一键发布 | `mise run ubdemo-all` | `mise run ubdemo-all-real-run` | **用户** |
-| 修复 ID 和链接 | `mise run ubdemo-repair-blog-ids` | `mise run ubdemo-repair-blog-ids-real-run` | agent，用户同意后 |
+| 补 blog_id | `mise run ubdemo-repair-blog-ids` | `mise run ubdemo-repair-blog-ids-real-run` | agent，用户同意后 |
 | 更新索引页 | `mise run ubdemo-update-subgroup` | `mise run ubdemo-update-subgroup-real-run` | agent，用户同意后 |
 | 构建 HTML | `mise run ubdemo-build` | `mise run ubdemo-build-real-run` | agent，用户同意后 |
 | 上传到 R2 | `mise run ubdemo-publish` | `mise run ubdemo-publish-real-run` | **用户** |
@@ -81,6 +81,12 @@ publish 和 delete-orphans **连 dry-run 都要读 bucket**，所以需要 `UBDE
 3. 用户自己跑 `mise run ubdemo-all-real-run`。
 
 用户想分步控制，就按对照表逐步来。
+
+开始之前如果 `mise run ubdemo-check-all` 报大量 front matter 字段 MISSING，多半是还有旧格式（H1 下 blockquote）的 README：先跑 `mise run ubdemo-migrate-metadata` 看列表，经用户同意再跑 `mise run ubdemo-migrate-metadata-real-run`（只改本地文件），见 `/ubdemo-cli`。
+
+### 发布了什么
+
+每个页面目录 `<prefix>/<blog_id>/` 会上传 `index.html`、`index.md`（源 README.md 的逐字拷贝，front matter 也在里面，是公开的）和资源文件。`_plan.md` 等其他 `.md` 永远不会上传。给用户看 publish dry-run 报告时，`index.md` 出现在列表里是正常的。
 
 ### 清理孤儿
 

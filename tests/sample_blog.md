@@ -1,13 +1,14 @@
 ---
 blog_id: SampleBlog00000X
-demo: 这一段 YAML frontmatter 应当在渲染时被剥离
+description: "这一段 YAML front matter 应当在渲染时被剥离."
+author: "UbdemoAuthor"
+created_at: "2026-05-14"
+updated_at: "2026-05-14"
 ---
 
 # 渲染管线 Feature 演示
 
-> - **主题**: Lorem ipsum, 这是一个 metadata blockquote, 不属于正文.
-> - **作者**: UbdemoAuthor
-> - **更新时间**: 2026-05-14
+> 正文开头的一段引用. TOC 应当出现在它之前, 紧跟 H1.
 
 本文档用于演示 `cookiecutter_pywf_unlisted_blog_demo.renderer` 渲染管线支持的全部 markdown
 feature. 它本身就是单元测试的 fixture, 跑测试时会被渲染成 HTML 写到

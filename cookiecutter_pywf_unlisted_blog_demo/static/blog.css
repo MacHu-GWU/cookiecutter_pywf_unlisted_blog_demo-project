@@ -134,3 +134,50 @@ pre.mermaid {
     line-height: 1.55;
     overflow: auto;
 }
+
+/* ---- Generated page info widget: info rows, AI reader row, chips ---- */
+.ub-page-header {
+    margin: 0.75em 0 1.75em; padding: 0.9em 1.1em 0.6em;
+    border: 1px solid #e5e7eb; border-radius: 14px; background: #fafafa;
+}
+ul.ub-info { list-style: none; margin: 0; padding: 0; }
+ul.ub-info > li {
+    display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25em 0.75em;
+    margin: 0; padding: 0.28em 0; line-height: 1.6;
+}
+.ub-key {
+    flex: 0 0 5.5em; color: #6b7280; font-size: 0.88em; font-weight: 600;
+}
+.ub-val { flex: 1 1 20em; min-width: 0; color: #1f2937; }
+.ub-val a { overflow-wrap: anywhere; }
+ul.ub-info > li.ub-ai-reader {
+    margin: 0.6em 0 0.2em; padding: 0.7em 1em; border-radius: 10px;
+    background: linear-gradient(135deg, #7c3aed 0%, #db2777 55%, #f97316 100%);
+    color: #fff; box-shadow: 0 6px 18px rgba(219, 39, 119, 0.28);
+}
+.ub-ai-reader .ub-key.ub-ai-badge {
+    flex: 0 0 auto; padding: 0.05em 0.6em; border-radius: 999px;
+    background: rgba(255, 255, 255, 0.22); color: #fff;
+    font-size: 0.95em; font-weight: 700; letter-spacing: 0.02em;
+}
+.ub-ai-reader .ub-val { color: #fff; }
+.ub-ai-label { font-weight: 600; }
+.ub-ai-reader a {
+    color: #fff; font-weight: 700; text-decoration: underline;
+    text-underline-offset: 3px; white-space: nowrap;
+}
+.ub-ai-reader a:hover { color: #fef3c7; }
+.ub-chips {
+    display: flex; flex-wrap: wrap; gap: 0.5em;
+    margin: 0.7em 0 0.2em; padding-top: 0.7em; border-top: 1px dashed #e5e7eb;
+}
+.ub-chip {
+    display: inline-flex; align-items: center; gap: 0.35em;
+    padding: 0.3em 0.85em; border: 1px solid #d1d5db; border-radius: 999px;
+    background: #fff; color: #374151; font: inherit; font-size: 0.85em;
+    cursor: pointer; text-decoration: none; line-height: 1.6;
+}
+.ub-chip:hover { background: #eef2ff; border-color: #a5b4fc; color: #3730a3; }
+.ub-chip code { background: none; padding: 0; font-size: 0.95em; }
+.ub-chip.copied { background: #dcfce7; border-color: #86efac; color: #166534; }
+

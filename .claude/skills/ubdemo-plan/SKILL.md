@@ -85,13 +85,13 @@ allowed-tools:
 
 **第二轮：拿骨架里真正拿不准的地方出题。** 典型的有：某两篇要不要合成一篇；某个话题放第几篇；某一篇写多深（用「会不会出现代码」「会不会出现具体数字」这种能验证的差别区分档位）。超过四个就再开一轮。
 
-骨架定稿后出总览表（序号 / slug / H1 标题 / 主题 / 状态），全部状态填 `待写`。
+骨架定稿后出总览表（序号 / slug / H1 标题 / description / 状态），全部状态填 `待写`。
 
 三条硬约束：
 
 - **篇数控制在 10 篇以内。** 要超必须有理由，写进「刻意偏离」。见 [01-repository-layout.md](../ubdemo-blog-standard/references/01-repository-layout.md) 第 3 节。
 - **H1 现在就要合规**（只允许逗号和冒号），见 [03-heading.md](../ubdemo-blog-standard/references/03-heading.md)。
-- **把所有「主题」竖着读一遍**，查重复和断层。
+- **把所有 `description` 竖着读一遍**，查重复和断层。
 
 总览表定稿后写分篇规划，**不必一次写满**。「讲述顺序」写逻辑不写骨架，颗粒度见 [07-series-plan.md](../ubdemo-blog-standard/references/07-series-plan.md) 第 4 节。
 
@@ -110,13 +110,15 @@ Group README 不存在时（这个 group 的第一个系列）先建：
 再建 subgroup（已存在就跳过）：
 
 ```bash
-.venv/bin/ubdemo init subgroup blogs/<group>/<subgroup>
+.venv/bin/ubdemo init subgroup blogs/<group>/<subgroup> --description="<一两句话: 这个系列讲什么>"
 ```
+
+它写出完整的 YAML front matter（`blog_id`、`description`、`created_at`、`updated_at`），不需要 domain / prefix。
 
 然后：
 
 - 写 `blogs/<group>/<subgroup>/_plan.md`，模板照抄 [07-series-plan.md](../ubdemo-blog-standard/references/07-series-plan.md) 第 3 节。它是 git-ignored 的本地文件。
-- 补 SubGroup README：H1 改成系列名，填 `主题`，正文拿 H2 #1 的定位改写成给读者看的介绍（**不要直接复制**）。`## 文章目录` 留着让工具填，保持最后一个 section。
+- 补 SubGroup README：H1 改成系列名；front matter 的 `description` 没在 init 时给的话现在填上（不能留 `""`）；正文拿 H2 #1 的定位改写成给读者看的介绍（**不要直接复制**）。不要手写「让 AI 带你读完这个系列」之类的引导或链接，构建会在页面上加 AI 伴读。`## 文章目录` 留着让工具填，保持最后一个 section。
 
 ---
 

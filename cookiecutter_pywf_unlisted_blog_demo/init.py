@@ -23,11 +23,9 @@ from .models import DocField
 from .models import FieldStatusEnum
 from .models import GroupDoc
 from .models import GroupProperty
-from .models import Link
 from .models import SubGroupDoc
 from .models import SubGroupMetadata
 from .models import SubGroupProperty
-from .utils import build_blog_url
 from .utils import new_blog_id
 
 
@@ -36,13 +34,9 @@ def _valid_field(value):
     return DocField(status=FieldStatusEnum.VALID, raw=str(value), value=value)
 
 
-def _valid_link_field(url: str) -> DocField[Link]:
-    link = Link(title=url, url=url)
-    return DocField(
-        status=FieldStatusEnum.VALID,
-        raw=f"[{url}]({url})",
-        value=link,
-    )
+def _placeholder_field(raw: str) -> DocField[str]:
+    """An empty field the author must fill in; ``check`` reports it until then."""
+    return DocField(status=FieldStatusEnum.INVALID, raw=raw, error="to be written")
 
 
 def init_group(dir_path: Path, h1: str) -> Path:
@@ -69,32 +63,36 @@ def init_group(dir_path: Path, h1: str) -> Path:
 def init_subgroup(
     dir_path: Path,
     h1: str,
-    domain: str,
-    prefix: str,
+    description: str = "",
 ) -> Path:
     """
     Create a SubGroup README.md under ``dir_path``.
 
-    Generates a ``blog_id``, builds the ``本文链接``, and sets ``更新时间`` to today.
+    Generates a ``blog_id``, and sets ``created_at`` and ``updated_at`` to
+    today. An empty ``description`` is written as ``""`` for the author to fill
+    in; ``check`` reports it until then.
 
     :param dir_path: target directory (created if missing).
     :param h1: H1 title.
-    :param domain: public R2 domain.
-    :param prefix: R2 prefix.
+    :param description: one or two sentences on what the series covers.
     :returns: path of the README.md written.
     :raises FileExistsError: if README.md already exists.
     """
     readme = dir_path / "README.md"
     if readme.exists():
         raise FileExistsError(f"README.md already exists: {readme}")
-    blog_id = new_blog_id()
-    link_url = build_blog_url(blog_id=blog_id, domain=domain, prefix=prefix)
+    today = date.today()
     doc = SubGroupDoc(
-        metadata=SubGroupMetadata(blog_id=_valid_field(blog_id)),
+        metadata=SubGroupMetadata(
+            blog_id=_valid_field(new_blog_id()),
+            description=_valid_field(description)
+            if description
+            else _placeholder_field(""),
+            created_at=_valid_field(today),
+            updated_at=_valid_field(today),
+        ),
         prop=SubGroupProperty(
             h1=_valid_field(h1),
-            update_at=_valid_field(date.today()),
-            link=_valid_link_field(link_url),
             toc=DocField(status=FieldStatusEnum.VALID, raw="", value=[]),
         ),
     )
@@ -107,36 +105,38 @@ def init_subgroup(
 def init_blog(
     dir_path: Path,
     h1: str,
-    domain: str,
-    prefix: str,
     author: str,
+    description: str = "",
 ) -> Path:
     """
     Create a Blog README.md under ``dir_path``.
 
-    Generates a ``blog_id``, builds the ``本文链接``, and sets ``更新时间`` to today.
+    Generates a ``blog_id``, and sets ``created_at`` and ``updated_at`` to
+    today. An empty ``description`` is written as ``""`` for the author to fill
+    in; ``check`` reports it until then.
 
     :param dir_path: target directory (created if missing).
     :param h1: H1 title.
-    :param domain: public R2 domain.
-    :param prefix: R2 prefix.
     :param author: author name.
+    :param description: one or two sentences on what the post covers.
     :returns: path of the README.md written.
     :raises FileExistsError: if README.md already exists.
     """
     readme = dir_path / "README.md"
     if readme.exists():
         raise FileExistsError(f"README.md already exists: {readme}")
-    blog_id = new_blog_id()
-    link_url = build_blog_url(blog_id=blog_id, domain=domain, prefix=prefix)
+    today = date.today()
     doc = BlogDoc(
-        metadata=BlogMetadata(blog_id=_valid_field(blog_id)),
-        prop=BlogProperty(
-            h1=_valid_field(h1),
+        metadata=BlogMetadata(
+            blog_id=_valid_field(new_blog_id()),
+            description=_valid_field(description)
+            if description
+            else _placeholder_field(""),
             author=_valid_field(author),
-            update_at=_valid_field(date.today()),
-            link=_valid_link_field(link_url),
+            created_at=_valid_field(today),
+            updated_at=_valid_field(today),
         ),
+        prop=BlogProperty(h1=_valid_field(h1)),
     )
     content = emit_blog(doc)
     dir_path.mkdir(parents=True, exist_ok=True)

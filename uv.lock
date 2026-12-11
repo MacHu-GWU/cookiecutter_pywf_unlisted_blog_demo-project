@@ -428,6 +428,7 @@ dependencies = [
     { name = "markdown" },
     { name = "pydantic" },
     { name = "pygments" },
+    { name = "pyyaml" },
 ]
 
 [package.optional-dependencies]
@@ -476,6 +477,7 @@ requires-dist = [
     { name = "pygments", marker = "extra == 'doc'", specifier = ">=2.18.0,<3.0.0" },
     { name = "pytest", marker = "extra == 'test'", specifier = ">=9.1.1,<10.0.0" },
     { name = "pytest-cov", marker = "extra == 'test'", specifier = ">=7.1.0,<8.0.0" },
+    { name = "pyyaml", specifier = ">=6.0.2,<7.0.0" },
     { name = "rich", marker = "extra == 'dev'", specifier = ">=14.3.4,<15.0.0" },
     { name = "rstobj", marker = "extra == 'doc'", specifier = ">=2.0.0,<3.0.0" },
     { name = "sphinx", marker = "extra == 'doc'", specifier = ">=8.2.3,<9.0.0" },

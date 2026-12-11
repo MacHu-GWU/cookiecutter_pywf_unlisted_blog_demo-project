@@ -41,7 +41,7 @@ blogs/<group>/<subgroup>/<NN>-<slug>/
 - `.py`：可下载的代码附件。
 - `.html`：只有构建生成的 `index.html` 和第 4 节的 `*-viz.html` 附页。
 
-其他文件（`README.md` 源文件、`_plan.md`、`.DS_Store` 等）不会被上传。白名单在 `cookiecutter_pywf_unlisted_blog_demo/constants.py` 的 `ALLOWED_PUBLIC_FILE_EXTS`。
+另外，构建会把 `README.md` 逐字拷贝成 `index.md` 一起上传（给 AI 伴读和 raw 按钮用），这是唯一会发布的 `.md`。其他文件（`_plan.md`、别的 `.md` 草稿、`.DS_Store` 等）不会被复制，也不会被上传。白名单在 `cookiecutter_pywf_unlisted_blog_demo/constants.py` 的 `ALLOWED_PUBLIC_FILE_EXTS`，`index.md` 按文件名 `RAW_MD_FILENAME` 单独放行。
 
 图片放进来之前就要压缩好，构建只是原样复制。**任何单个文件不得超过 5 MB**，这是 publisher 的硬上限（为了让 ETag 等于 MD5，只用单段上传）。
 

@@ -1,6 +1,6 @@
 ---
 name: ubdemo-cli
-description: "ubdemo CLI 与 ubdemo-* mise 任务的使用指南。当需要列出博客结构、校验 README、初始化 README、修复 blog_id、重算文章目录、生成索引、构建或发布博客时使用。"
+description: "ubdemo CLI 与 ubdemo-* mise 任务的使用指南。当需要列出博客结构、校验 README、初始化 README、补 blog_id、重算文章目录、把旧格式 README 迁移到 front matter、生成索引、构建或发布博客时使用。"
 allowed-tools: Bash, Read
 ---
 
@@ -25,7 +25,7 @@ CLI 入口：`.venv/bin/ubdemo`。日常操作优先用 `mise run ubdemo-*` 任�
 
 这些变量只在 mise 环境里存在, 所以用 `mise run <task>` 或 `mise exec -- .venv/bin/ubdemo ...`。`--bucket`、`--domain`、`--prefix` 可以按命令覆盖; 凭证没有命令行参数。缺值时命令会报出缺的变量名并退出。**永远不要 echo 或打印凭证的值**, 也不要读 `$HOME/home_secret.toml`。
 
-公开 URL 的形状是 `https://<domain>/<prefix>/<blog_id>/index.html`。一次性配置见 `docs/source/03-Publishing-To-R2/index.rst`。
+公开 URL 的形状是 `https://<domain>/<prefix>/<blog_id>/index.html`，旁边的 markdown 原文是 `.../<blog_id>/index.md`。`update-subgroup`、`build`、`generate-index`、`build-blog-url` 都按 `blog_id` 加 domain / prefix 现算链接，所以这几个命令要在 mise 环境里跑。README front matter 里的 `url` 只是给人看的副本，由 `build`（real-run）在渲染前写到 `blog_id` 正下方并按当前配置刷新；dry-run 只在 JSON 的 `url_updated` 里列出会改的文件。一次性配置见 `docs/source/03-Publishing-To-R2/index.rst`。
 
 ## 列出与统计
 
@@ -47,7 +47,7 @@ mise run ubdemo-check-mermaid      # 全仓库 mermaid 语法
 mise run ubdemo-check-mermaid blogs/<group>/<subgroup>   # 只查一个路径
 ```
 
-有问题的文件会列出具体字段错误，失败时退出码非 0。新博文的 `blog_id` 留空、`本文链接` 还是占位符时，在 repair 之前报错是正常的。
+有问题的文件会列出具体字段错误（如 `metadata.description: INVALID — empty description`），失败时退出码非 0。新博文 `blog_id` 留空时在 repair 之前报 MISSING、`init` 出来的 `description: ""` 在填上之前报 INVALID，都是正常的。正文里有手写的 AI 伴读链接时 `prop.body` 报 INVALID，要删掉那条链接。
 
 看单个文件每个字段的 status / raw / value / error（JSON）：
 
@@ -59,21 +59,21 @@ mise run ubdemo-check-mermaid blogs/<group>/<subgroup>   # 只查一个路径
 
 ```bash
 .venv/bin/ubdemo init group blogs/<group>
-.venv/bin/ubdemo init subgroup blogs/<group>/<subgroup>
-.venv/bin/ubdemo init blog blogs/<group>/<subgroup>/<NN>-<slug>
-.venv/bin/ubdemo init blog blogs/<group>/<subgroup>/<NN>-<slug> --author="某人"
+.venv/bin/ubdemo init subgroup blogs/<group>/<subgroup> --description="这个系列讲什么"
+.venv/bin/ubdemo init blog blogs/<group>/<subgroup>/<NN>-<slug> --description="这篇讲什么"
+.venv/bin/ubdemo init blog blogs/<group>/<subgroup>/<NN>-<slug> --author="某人" --description="..."
 ```
 
-path 支持绝对路径、repo 相对路径（`blogs/...`）、blogs 相对路径，必须落在 `blogs/` 下且符合命名规范。subgroup 和 blog 会直接生成 `blog_id` 和 `本文链接`，H1 先用目录名，之后手改；作者默认 `UbdemoAuthor`。已有 README.md 时报错退出，不会覆盖。
+path 支持绝对路径、repo 相对路径（`blogs/...`）、blogs 相对路径，必须落在 `blogs/` 下且符合命名规范。subgroup 和 blog 会写出 YAML front matter：新生成的 `blog_id`、`description`、`author`（仅 blog，默认 `UbdemoAuthor`）、`created_at` 和 `updated_at`（都是今天）。不给 `--description` 时写成 `description: ""`，`check` 会一直报它，直到填上。H1 先用目录名，之后手改。init 不需要 domain / prefix。已有 README.md 时报错退出，不会覆盖。
 
-## 修复 blog_id 与本文链接
+## 补 blog_id
 
 ```bash
 mise run ubdemo-repair-blog-ids             # dry-run，看哪些文件要改
 mise run ubdemo-repair-blog-ids-real-run    # 真正写入（只改本地文件）
 ```
 
-规则：VALID `blog_id` 永不动；MISSING / INVALID 生成新 ID；`本文链接` 不等于按 `blog_id` 算出的 URL 时改写；发现重复 `blog_id` 立即报错，不写任何文件。域名或 prefix 改了之后也是跑它。
+规则：VALID `blog_id` 永不动；MISSING / INVALID 生成新 ID；发现重复 `blog_id` 立即报错，不写任何文件。它只管 `blog_id`，不碰链接，也不需要 domain / prefix。回写时 front matter 会按固定顺序规整，正文不动。域名或 prefix 改了不用跑它，重跑 update-subgroup 和 build 就行。
 
 ## 重算 SubGroup 的文章目录
 
@@ -82,17 +82,26 @@ mise run ubdemo-update-subgroup             # dry-run
 mise run ubdemo-update-subgroup-real-run    # 真正写入（只改本地文件）
 
 # 只更新指定的 subgroup，<group>/<subgroup> 全名，多个用逗号分隔
-.venv/bin/ubdemo update-subgroup --subgroups sample-group/sample-subgroup --real-run
+mise exec -- .venv/bin/ubdemo update-subgroup --subgroups sample-group/sample-subgroup --real-run
 ```
 
-扫描每个 subgroup 下的博文，按目录名顺序重写 `## 文章目录`。没通过检查的博文（比如 `本文链接` 还是占位符）不进目录，所以**先 repair 再 update-subgroup**，顺序不能反。
+扫描每个 subgroup 下的博文，按目录名顺序重写 `## 文章目录`，每条链接由博文的 `blog_id` 加配置里的 domain / prefix 算出（`--domain`、`--prefix` 可覆盖）。`blog_id` 或 H1 不合法的博文不进目录，所以**先 repair 再 update-subgroup**，顺序不能反。subgroup 页的 AI 伴读提示词在 build 时按同一套规则选篇，和文章目录始终一致。
+
+## 把旧格式 README 迁移到 front matter
+
+```bash
+mise run ubdemo-migrate-metadata             # dry-run，列出还在用旧 blockquote 的 README
+mise run ubdemo-migrate-metadata-real-run    # 真正改写（只改本地文件）
+```
+
+一次性转换：把 H1 下旧的 `主题` / `作者` / `更新时间` blockquote 搬进 front matter（`description` / `author` / `created_at` + `updated_at`），丢掉旧的 `本文链接`，subgroup 上旧的手写「让 AI 带你读完这个系列」那行也删掉。front matter 里已有的值优先。可以重复跑，新格式的文件不动。
 
 ## 生成博客索引
 
 ```bash
 mise run ubdemo-generate-index                   # 写到 tmp/blog-index.md
-.venv/bin/ubdemo generate-index --out=-          # 打到 stdout
-.venv/bin/ubdemo generate-index --out=my-index.md
+mise exec -- .venv/bin/ubdemo generate-index --out=-          # 打到 stdout
+mise exec -- .venv/bin/ubdemo generate-index --out=my-index.md
 ```
 
 ## 构建 HTML
@@ -100,8 +109,16 @@ mise run ubdemo-generate-index                   # 写到 tmp/blog-index.md
 ```bash
 mise run ubdemo-build               # dry-run，列出会被渲染的博文
 mise run ubdemo-build-real-run      # 清空 tmp/blogs/ 并渲染到 tmp/blogs/<blog_id>/（只改本地）
-.venv/bin/ubdemo build --real-run --workers=1 --verbose   # 串行，调试用
+mise exec -- .venv/bin/ubdemo build --real-run --workers=1 --verbose   # 串行，调试用
 ```
+
+build 需要 domain / prefix（来自配置，`--domain`、`--prefix` 可覆盖），因为页面头部和 AI 伴读提示词里是绝对链接。每个 `tmp/blogs/<blog_id>/` 里有：
+
+- `index.html`：渲染后的页面，H1 下面自动加了页面信息卡片（主题、作者、发布于、更新于、本文链接、`📖🤖 AI 伴读` 行，以及 `ID` / `Copy link` / `Copy raw link` / `Copy share text` / `raw ↗` 按钮）；
+- `index.md`：源 README.md 的逐字拷贝，会一起发布；
+- 同目录的资源文件（图片、`.py`、`*-viz.html`）。`_plan.md` 和其他 `.md` 永远不拷贝。
+
+只要 `blog_id` VALID 就会构建，其他字段不合法时页面上省略对应部分；字段合规由 `check` 管。
 
 ## 发布到 R2（会改外部服务）
 
@@ -130,7 +147,7 @@ mise exec -- .venv/bin/ubdemo publish --verbose=True --print-json=False
 ```bash
 .venv/bin/ubdemo new-blog-id                        # 生成一个 16 位 blog_id
 .venv/bin/ubdemo is-valid-blog-id KiD5drreWe3gqKtd  # 校验格式
-.venv/bin/ubdemo build-blog-url KiD5drreWe3gqKtd    # 拼出公开 URL
+mise exec -- .venv/bin/ubdemo build-blog-url KiD5drreWe3gqKtd    # 拼出公开 URL（需要 domain / prefix）
 ```
 
 ## 常用 flag

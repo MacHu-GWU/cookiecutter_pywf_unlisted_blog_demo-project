@@ -17,8 +17,10 @@ from .logger import logger
 from .models import DocField
 from .models import FieldStatusEnum
 from .models import Link
+from .parser import frontmatter_error
 from .parser import parse_subgroup
 from .scanner import list_blogs
+from .utils import build_blog_url
 
 
 @dataclasses.dataclass(frozen=True)
@@ -48,6 +50,9 @@ class SubGroupUpdateReport:
     #: Without reporting it separately, the user would think the run succeeded.
     # fmt: off
     unmatched: list[str] = dataclasses.field(default_factory=list)
+    #: SubGroup READMEs skipped because their front matter is not valid YAML:
+    #: rewriting them would drop what the author typed.
+    unreadable: list[Path] = dataclasses.field(default_factory=list)
     # fmt: on
 
     @property
@@ -59,30 +64,44 @@ class SubGroupUpdateReport:
         return sum(1 for i in self.items if not i.changed)
 
 
-def _build_toc_links(dir_blogs: Path, sg_path: Path, blog_docs: list) -> list[Link]:
-    """Build the toc Link list from a list of Blogs.
-
-    Only Blogs whose h1 and link are both VALID are included.
-
-    **Why skip incomplete:** a TOC entry has the form ``- [title](URL)``. Without
-    h1 there is no title, without link there is no URL, and either gap makes a
-    valid entry impossible. They are skipped rather than reported as errors
-    because incomplete blogs are for ``repair`` to fix; the TOC update only builds
-    the index from data that is already valid and does not repair data.
+def select_toc_blogs(blogs: list) -> list:
     """
-    links: list[Link] = []
+    The blogs of one subgroup that get a TOC entry, in folder order: those
+    whose ``blog_id`` and H1 are both VALID.
+
+    The builder uses the same selection for the subgroup's AI reader link, so
+    the 文章目录 and the AI reader prompt always list the same posts.
+
+    **Why skip incomplete:** a TOC entry has the form ``- [title](URL)``.
+    Without an H1 there is no title, without a ``blog_id`` there is no URL.
+    Incomplete blogs are for ``repair`` and ``check`` to fix; the TOC is built
+    only from data that is already valid.
+
+    :param blogs: :class:`.scanner.Blog` items of one subgroup.
+    """
+    return [
+        blog
+        for blog in blogs
+        if blog.doc.metadata.blog_id.is_valid and blog.doc.prop.h1.is_valid
+    ]
+
+
+def _build_toc_links(blog_docs: list, domain: str, prefix: str) -> list[Link]:
+    """Build the TOC Link list of one subgroup, linking each post's page."""
+    selected = select_toc_blogs(blog_docs)
     for blog in blog_docs:
-        if blog.doc.prop.h1.is_valid and blog.doc.prop.link.is_valid:
-            links.append(
-                Link(
-                    title=blog.doc.prop.h1.value,
-                    url=blog.doc.prop.link.value.url,
-                )
-            )
-        else:
+        if blog not in selected:
             title = blog.doc.prop.h1.value or blog.blog_folder_name
             logger.info(f"    SKIP (incomplete): {title}")
-    return links
+    return [
+        Link(
+            title=blog.doc.prop.h1.value,
+            url=build_blog_url(
+                blog_id=blog.doc.metadata.blog_id.value, domain=domain, prefix=prefix
+            ),
+        )
+        for blog in selected
+    ]
 
 
 def _find_unmatched_subgroups(
@@ -105,6 +124,8 @@ def _find_unmatched_subgroups(
 
 
 def update_all_subgroups(
+    domain: str,
+    prefix: str,
     dir_blogs: Path | None = None,
     subgroups: list[str] | None = None,
     real_run: bool = False,
@@ -116,6 +137,8 @@ def update_all_subgroups(
     Collects the Blogs under each SubGroup with :func:`.scanner.list_blogs` and
     rewrites the toc field through the parser/emitter.
 
+    :param domain: public domain, for the TOC links.
+    :param prefix: public URL prefix, for the TOC links.
     :param dir_blogs: blog source directory, defaults to ``PathEnum.dir_blogs``.
     :param subgroups: update only these SubGroups, given as ``<group>/<subgroup>``
         full names. None (the default) means all. Example:
@@ -138,6 +161,7 @@ def update_all_subgroups(
         for name in unmatched:
             logger.info(f"  ⚠️  no such subgroup: {name}")
         items: list[SubGroupUpdateItem] = []
+        unreadable: list[Path] = []
 
         for group in result.groups:
             for sg_entry in group.subgroups:
@@ -152,13 +176,18 @@ def update_all_subgroups(
 
                 # Build the new toc
                 new_toc = _build_toc_links(
-                    dir_blogs=dir_blogs,
-                    sg_path=sg_path,
                     blog_docs=sg_entry.blogs,
+                    domain=domain,
+                    prefix=prefix,
                 )
 
                 # Parse the current content
                 original_text = readme_path.read_text(encoding="utf-8")
+                error = frontmatter_error(original_text)
+                if error is not None:
+                    logger.info(f"    ⚠️  {error}; fix it by hand, skipped")
+                    unreadable.append(readme_path)
+                    continue
                 doc = parse_subgroup(original_text)
 
                 # Replace the toc via model_copy
@@ -195,4 +224,5 @@ def update_all_subgroups(
             real_run=real_run,
             items=items,
             unmatched=unmatched,
+            unreadable=unreadable,
         )

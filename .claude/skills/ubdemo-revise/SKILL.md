@@ -83,7 +83,7 @@ done
 
 | 批次 | 内容 | 风险 |
 | :--- | :--- | :--- |
-| A | 格式与机械修正：标点、骨架位置、属性区 | 无 |
+| A | 格式与机械修正：标点、骨架位置、front matter（`description` 与 `_plan.md` 对齐、`updated_at`） | 无 |
 | B | 术语统一、补首次出场的解释、补定量锚点 | 低，多为增量 |
 | C | 可读性元素与去 AI 味 | 低，但量大 |
 | D | 承上启下、长程回指 | 中，动多篇首尾 |
@@ -109,6 +109,8 @@ mise run ubdemo-repair-blog-ids-real-run && mise run ubdemo-update-subgroup-real
 mise run ubdemo-check-all
 ```
 
+改过正文的每一篇，front matter 的 `updated_at` 改成当天。
+
 **以及回写 `_plan.md`。** 术语表、这次定的读者水位、排序判据、没改完的待办，全部落进第四个 H2。
 
 合并或删除过博文的，提醒用户：bucket 里旧对象还在，要清理走 `/ubdemo-cloud-maintain` 的 delete-orphans（real-run 由用户自己跑）。
@@ -118,7 +120,7 @@ mise run ubdemo-check-all
 ## 硬约束
 
 - **没有批准不要批量改正文。**
-- **不要改任何已有的 `blog_id`，不要手改 `## 文章目录`。**
+- **不要改任何已有的 `blog_id` 和 `created_at`，不要手改 `## 文章目录`，不要在正文里手写 AI 伴读链接或元信息。**
 - **合并博文会让已发布 URL 失效**，只在系列未发布或用户明确接受的前提下做。
 - 跨篇链接是建议不是规则：作者有意加的保留，不要统一删。
 - **`_plan.md` 刻意偏离里写了「正文不改」的系列只做第一轮。**

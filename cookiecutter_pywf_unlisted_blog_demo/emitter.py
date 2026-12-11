@@ -14,22 +14,20 @@ template as ``data.<field>``.
 from __future__ import annotations
 
 import dataclasses
+import json
 
 from jinja2 import Environment
 from jinja2 import PackageLoader
 
 from .constants import FRONTMATTER_DELIMITER
 from .constants import INDEX_PAGE_TOC_HEADING
-from .constants import LINK_FORMAT
 from .constants import MetadataKeyEnum
-from .constants import PropertyKeyEnum
-from .constants import QUOTE_FIELD_FORMAT
+from .models import BaseMetadata
 from .models import BlogDoc
-from .models import BlogProperty
+from .models import DocField
 from .models import GroupDoc
 from .models import Link
 from .models import SubGroupDoc
-from .models import SubGroupProperty
 
 _env = Environment(
     loader=PackageLoader(__package__, "templates"),
@@ -57,8 +55,8 @@ class GroupRenderData:
     """Template context for a Group."""
 
     # fmt: off
-    h1: str
-    body: str
+    h1: str  #: The H1 title.
+    body: str  #: The body, stripped.
     # fmt: on
 
 
@@ -67,14 +65,11 @@ class SubGroupRenderData:
     """Template context for a SubGroup."""
 
     # fmt: off
-    frontmatter_delimiter: str
-    metadata_key_blog_id: str
-    toc_heading: str
-    blog_id: str
-    h1: str
-    quote_block: str
-    body: str
-    toc: list[Link] | None
+    frontmatter: str  #: The whole front matter block, delimiters included.
+    toc_heading: str  #: Text of the 文章目录 H2.
+    h1: str  #: The H1 title.
+    body: str  #: The body before the TOC, stripped.
+    toc: list[Link] | None  #: ``None``: no TOC section; ``[]``: heading with no entries.
     # fmt: on
 
 
@@ -83,52 +78,65 @@ class BlogRenderData:
     """Template context for a Blog."""
 
     # fmt: off
-    frontmatter_delimiter: str
-    metadata_key_blog_id: str
-    blog_id: str
-    h1: str
-    quote_block: str
-    body: str
+    frontmatter: str  #: The whole front matter block, delimiters included.
+    h1: str  #: The H1 title.
+    body: str  #: The body, stripped.
     # fmt: on
 
 
 # ============================================================================
-# Internal: building the quote block
+# Internal: building the front matter
 # ============================================================================
 
 
-def _format_link(link: Link) -> str:
-    """Format a Markdown link: ``[title](url)``."""
-    return LINK_FORMAT.format(title=link.title, url=link.url)
+def _quote(text: str) -> str:
+    """A YAML double-quoted scalar. JSON string syntax is valid YAML."""
+    return json.dumps(text, ensure_ascii=False)
 
 
-def _format_quote_line(key: PropertyKeyEnum, value: str) -> str:
-    """Format a blockquote property line: ``> - **key**: value``."""
-    return QUOTE_FIELD_FORMAT.format(key=key.value, value=value)
-
-
-def _build_quote_block(prop: SubGroupProperty | BlogProperty) -> str:
-    """Build the blockquote text from a SubGroupProperty or BlogProperty (VALID fields only).
-
-    Field order: 主题 → 作者 (Blog only) → 更新时间 → 本文链接.
+def _format_field(key: MetadataKeyEnum, field: DocField) -> str | None:
     """
-    lines: list[str] = []
-    if prop.topic.is_valid:
-        lines.append(_format_quote_line(PropertyKeyEnum.topic, prop.topic.value))
-    author = getattr(prop, "author", None)
-    if author is not None and author.is_valid:
-        lines.append(_format_quote_line(PropertyKeyEnum.author, author.value))
-    if prop.update_at.is_valid:
-        lines.append(
-            _format_quote_line(
-                PropertyKeyEnum.update_at, prop.update_at.value.isoformat()
-            )
-        )
-    if prop.link.is_valid:
-        lines.append(
-            _format_quote_line(PropertyKeyEnum.link, _format_link(prop.link.value))
-        )
+    One front matter line, or ``None`` to leave the key out.
+
+    - VALID: the canonical form. ``blog_id`` and ``url`` are bare values;
+      text and dates are double-quoted.
+    - INVALID: the original text, quoted, so a write-back never destroys what
+      the author typed.
+    - MISSING: left out, except ``blog_id``, which is always written (empty
+      for a new document) so ``repair-blog-ids`` has a place to fill.
+    """
+    if field.is_valid:
+        value = field.value
+        if key in (MetadataKeyEnum.blog_id, MetadataKeyEnum.url):
+            return f"{key.value}: {value}"
+        if hasattr(value, "isoformat"):
+            return f"{key.value}: {_quote(value.isoformat())}"
+        return f"{key.value}: {_quote(value)}"
+    if field.is_invalid and field.raw is not None:
+        return f"{key.value}: {_quote(field.raw)}"
+    if key is MetadataKeyEnum.blog_id:
+        return f"{key.value}:"
+    return None
+
+
+def _build_frontmatter(metadata: BaseMetadata) -> str:
+    """The front matter block in :class:`~.constants.MetadataKeyEnum` order."""
+    lines = [FRONTMATTER_DELIMITER]
+    for key in MetadataKeyEnum:
+        field = getattr(metadata, key.value, None)
+        if field is None:  # ``author`` on a subgroup
+            continue
+        line = _format_field(key, field)
+        if line is not None:
+            lines.append(line)
+    lines.append(FRONTMATTER_DELIMITER)
     return "\n".join(lines)
+
+
+def _finish(text: str) -> str:
+    if not text.endswith("\n"):
+        text += "\n"
+    return text
 
 
 # ============================================================================
@@ -145,52 +153,31 @@ def emit_group(doc: GroupDoc) -> str:
         h1=doc.prop.h1.value or "",
         body=(doc.prop.body.value or "").strip(),
     )
-    result = _GROUP_TEMPLATE.render(data=data)
-    if not result.endswith("\n"):
-        result += "\n"
-    return result
+    return _finish(_GROUP_TEMPLATE.render(data=data))
 
 
 def emit_subgroup(doc: SubGroupDoc) -> str:
-    """Emit a SubGroupDoc as a markdown string.
-
-    Includes the frontmatter, H1, blockquote, body, and TOC.
-    """
+    """Emit a SubGroupDoc as a markdown string: front matter, H1, body, and TOC."""
     # toc: None means no TOC section is rendered; [] renders the heading with no entries
     toc: list[Link] | None = None
     if doc.prop.toc.is_valid:
         toc = doc.prop.toc.value
 
     data = SubGroupRenderData(
-        frontmatter_delimiter=FRONTMATTER_DELIMITER,
-        metadata_key_blog_id=MetadataKeyEnum.blog_id.value,
+        frontmatter=_build_frontmatter(doc.metadata),
         toc_heading=INDEX_PAGE_TOC_HEADING,
-        blog_id=doc.metadata.blog_id.value or "",
         h1=doc.prop.h1.value or "",
-        quote_block=_build_quote_block(doc.prop),
         body=(doc.prop.body.value or "").strip(),
         toc=toc,
     )
-    result = _SUBGROUP_TEMPLATE.render(data=data)
-    if not result.endswith("\n"):
-        result += "\n"
-    return result
+    return _finish(_SUBGROUP_TEMPLATE.render(data=data))
 
 
 def emit_blog(doc: BlogDoc) -> str:
-    """Emit a BlogDoc as a markdown string.
-
-    Includes the frontmatter, H1, blockquote, and body.
-    """
+    """Emit a BlogDoc as a markdown string: front matter, H1, and body."""
     data = BlogRenderData(
-        frontmatter_delimiter=FRONTMATTER_DELIMITER,
-        metadata_key_blog_id=MetadataKeyEnum.blog_id.value,
-        blog_id=doc.metadata.blog_id.value or "",
+        frontmatter=_build_frontmatter(doc.metadata),
         h1=doc.prop.h1.value or "",
-        quote_block=_build_quote_block(doc.prop),
         body=(doc.prop.body.value or "").strip(),
     )
-    result = _BLOG_TEMPLATE.render(data=data)
-    if not result.endswith("\n"):
-        result += "\n"
-    return result
+    return _finish(_BLOG_TEMPLATE.render(data=data))

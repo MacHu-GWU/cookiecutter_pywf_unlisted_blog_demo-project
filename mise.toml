@@ -192,9 +192,9 @@ mise run ubdemo-check-blogs
 description = "🧜 Validate mermaid syntax in all markdown files using the real Mermaid parser (no browser, ~1s)"
 run = ".venv/bin/python .mise/tasks/check_mermaid.py"
 
-# Repair: blog_id + 本文链接 fields (local files)
+# Repair: assign a blog_id where it is missing or invalid (local files)
 [tasks.ubdemo-repair-blog-ids]
-description = "🔎 Dry-run: show which blogs' blog_id / link would be repaired"
+description = "🔎 Dry-run: show which subgroups and blogs would get a new blog_id"
 run = """
 .venv/bin/ubdemo repair-blog-ids \
     --verbose=True \
@@ -202,9 +202,27 @@ run = """
 """
 
 [tasks.ubdemo-repair-blog-ids-real-run]
-description = "🛠️ Real run: assign missing/invalid blog_id and update link in all blogs"
+description = "🛠️ Real run: assign a blog_id where it is missing or invalid"
 run = """
 .venv/bin/ubdemo repair-blog-ids \
+    --real-run \
+    --verbose=True \
+    --print-json=False
+"""
+
+# Migrate: move the old metadata blockquote into YAML front matter (local files, one-time)
+[tasks.ubdemo-migrate-metadata]
+description = "🔎 Dry-run: list READMEs still using the old metadata blockquote"
+run = """
+.venv/bin/ubdemo migrate-metadata \
+    --verbose=True \
+    --print-json=False
+"""
+
+[tasks.ubdemo-migrate-metadata-real-run]
+description = "🚚 Real run: move 主题/作者/更新时间 into YAML front matter, drop 本文链接"
+run = """
+.venv/bin/ubdemo migrate-metadata \
     --real-run \
     --verbose=True \
     --print-json=False
@@ -230,7 +248,7 @@ run = """
 
 # Build: render blogs/ into tmp/blogs/<blog_id>/ (local files)
 [tasks.ubdemo-build]
-description = "🔎 Dry-run build: validate & list blogs that would be rendered, no files written"
+description = "🔎 Dry-run build: validate & list blogs that would be rendered (and READMEs whose url line would change), no files written"
 run = """
 .venv/bin/ubdemo build \
     --verbose=True \
@@ -238,7 +256,7 @@ run = """
 """
 
 [tasks.ubdemo-build-real-run]
-description = "🏗️ Real build: clear tmp/blogs/ and render all blogs into <blog_id>/ layout"
+description = "🏗️ Real build: refresh the url line of each README, clear tmp/blogs/ and render all blogs into <blog_id>/ layout"
 run = """
 .venv/bin/ubdemo build \
     --real-run \
@@ -303,7 +321,7 @@ run = """
 
 # Index: write a local markdown index of every blog to tmp/blog-index.md (never published)
 [tasks.ubdemo-generate-index]
-description = "📋 Generate blog index markdown (title/topic/link) to tmp/blog-index.md"
+description = "📋 Generate a local blog index markdown (title / link / description) to tmp/blog-index.md"
 run = ".venv/bin/ubdemo generate-index"
 
 # Deploy: local repair + update-subgroup, then the full real pipeline.

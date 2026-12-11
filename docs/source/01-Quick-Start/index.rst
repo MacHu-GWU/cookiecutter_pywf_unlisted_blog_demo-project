@@ -40,19 +40,19 @@ The repository ships one example: ``blogs/sample-group/sample-subgroup/01-markdo
 
 Your First Post
 ------------------------------------------------------------------------------
-Create the folders and their ``README.md`` files with the CLI. Each command assigns a fresh ``blog_id`` and fills in the public link:
+Create the folders and their ``README.md`` files with the CLI. The subgroup and blog commands assign a fresh ``blog_id`` and write the front matter, dated today:
 
 .. code-block:: console
 
     $ .venv/bin/ubdemo init group blogs/my-group
-    $ .venv/bin/ubdemo init subgroup blogs/my-group/my-series
-    $ .venv/bin/ubdemo init blog blogs/my-group/my-series/01-my-first-post
+    $ .venv/bin/ubdemo init subgroup blogs/my-group/my-series --description="这个系列讲什么."
+    $ .venv/bin/ubdemo init blog blogs/my-group/my-series/01-my-first-post --author="Your Name" --description="这篇讲什么."
 
 Edit the H1 and write the body (see :ref:`writing-a-blog`), then bring the local files up to date and check them:
 
 .. code-block:: console
 
-    $ mise run ubdemo-repair-blog-ids-real-run      # assign missing blog_id, fix 本文链接
+    $ mise run ubdemo-repair-blog-ids-real-run      # assign a blog_id where it is missing
     $ mise run ubdemo-update-subgroup-real-run      # regenerate each subgroup's 文章目录
     $ mise run ubdemo-check-all                     # group, subgroup and blog README.md
     $ mise run ubdemo-check-mermaid                 # mermaid syntax, without a browser
@@ -64,7 +64,7 @@ Build and Preview
 
     $ mise run ubdemo-build-real-run
 
-The build clears ``tmp/blogs/`` and writes one ``tmp/blogs/<blog_id>/index.html`` per subgroup and per blog, with the post's images next to it. ``tmp/blogs/`` is a local mirror of the bucket prefix. Open any ``index.html`` in a browser to check it. Publishing is covered in :ref:`publishing-to-r2`.
+The build clears ``tmp/blogs/`` and writes one ``tmp/blogs/<blog_id>/`` per subgroup and per blog: ``index.html``, ``index.md`` (a copy of the source) and the post's images. ``tmp/blogs/`` is a local mirror of the bucket prefix. Open any ``index.html`` in a browser to check it. Publishing is covered in :ref:`publishing-to-r2`.
 
 
 Useful Read-Only Commands

@@ -27,7 +27,7 @@ One-Time Setup
        UBDEMO_R2_SECRET_KEY = "{{ exec(command='uvx --from home-secret-toml hst get PLACEHOLDER 2>/dev/null || true') }}"
        UBDEMO_R2_ENDPOINT = "{{ exec(command='uvx --from home-secret-toml hst get PLACEHOLDER 2>/dev/null || true') }}"
 
-   Every object goes under ``<prefix>/<blog_id>/`` in the bucket, and every public URL is ``https://<domain>/<prefix>/<blog_id>/index.html``. Changing the domain or prefix later is safe: run ``mise run ubdemo-repair-blog-ids-real-run`` to rewrite every ``本文链接``, then rebuild and publish.
+   Every object goes under ``<prefix>/<blog_id>/`` in the bucket, and every public URL is ``https://<domain>/<prefix>/<blog_id>/index.html``. Changing the domain or prefix later is safe: no README stores a public link except the generated ``文章目录``, so run ``mise run ubdemo-update-subgroup-real-run``, then rebuild and publish.
 
    The variables exist only inside mise, so run commands as ``mise run <task>`` or ``mise exec -- .venv/bin/ubdemo ...``. A command that needs a value that is not set stops and names the missing variable. The ``domain``, ``prefix`` and ``bucket`` can also be overridden per command with ``--domain``, ``--prefix`` and ``--bucket``; the credentials cannot, so they never appear on a command line.
 
@@ -43,7 +43,7 @@ The Pipeline
       - Dry-run
       - Real run
       - What it changes
-    * - Assign ``blog_id``, fix ``本文链接``
+    * - Assign missing ``blog_id``
       - ``ubdemo-repair-blog-ids``
       - ``ubdemo-repair-blog-ids-real-run``
       - local ``README.md`` files

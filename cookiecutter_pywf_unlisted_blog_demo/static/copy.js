@@ -44,4 +44,28 @@
             copyText(src.replace(/\n$/, ""), btn);
         });
     });
+    // Page info chips (blog_id, page link, raw link, share text): copy data-copy, then
+    // show data-copied briefly. innerHTML is restored because a chip may hold
+    // markup such as <code>.
+    document.querySelectorAll(".ub-copy[data-copy]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+            var original = btn.innerHTML;
+            var show = function () {
+                btn.textContent = btn.dataset.copied || "Copied";
+                btn.classList.add("copied");
+                setTimeout(function () {
+                    btn.innerHTML = original;
+                    btn.classList.remove("copied");
+                }, 1500);
+            };
+            var text = btn.dataset.copy;
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(text).then(show, function () {
+                    fallbackCopy(text, show);
+                });
+            } else {
+                fallbackCopy(text, show);
+            }
+        });
+    });
 })();

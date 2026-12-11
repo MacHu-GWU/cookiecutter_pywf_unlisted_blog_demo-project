@@ -9,16 +9,23 @@ scan of :mod:`.scanner`. Both Blog and SubGroup levels are built (each takes
 part when it has a blog_id).
 
 Output: under :attr:`cookiecutter_pywf_unlisted_blog_demo.paths.PathEnum.dir_tmp_blogs`,
-one ``<blog_id>/`` subdirectory per blog, holding an ``index.html`` plus copies
-of every image **in the same directory** as the markdown source
-(``.png / .jpg / .jpeg / .gif / .webp / .svg``).
+one ``<blog_id>/`` subdirectory per page, holding:
+
+- ``index.html``: the rendered page, with the generated header (meta line,
+  buttons, AI reader link, see :mod:`.page`) after the H1;
+- ``index.md``: a verbatim copy of the source ``README.md``, for AI readers;
+- copies of the assets in the same directory as the source (see
+  :func:`is_copyable_asset`).
+
+The build needs the public ``domain`` and ``prefix``: the page header and the
+AI reader prompts carry absolute links.
 
 The whole ``dir_tmp_blogs`` maps one to one onto the R2 bucket prefix, ready to
 ``publish`` as is.
 
-The build checks only one thing: the ``blog_id`` field must be VALID. Whether
-other fields (主题 / H1 / links / 作者 / 更新时间) comply is irrelevant to the
-build.
+The build requires only one thing: the ``blog_id`` field must be VALID. Other
+front matter fields are shown on the page when VALID and left out otherwise;
+``check`` is where they are enforced.
 
 Design and constraints (see ``docs/source/04-Design``):
 
@@ -46,14 +53,28 @@ from concurrent.futures import ProcessPoolExecutor
 from itertools import repeat
 from pathlib import Path
 
+from .ai_reader import build_blog_ai_reader_url
+from .ai_reader import build_subgroup_ai_reader_url
 from .constants import COPYABLE_SOURCE_EXTS
+from .constants import INDEX_HTML_FILENAME
 from .constants import PUBLIC_HTML_SUFFIX
+from .constants import RAW_MD_FILENAME
 from .logger import logger
+from .models import BaseMetadata
 from .models import DocField
 from .models import FieldStatusEnum
+from .models import Link
+from .page import PageKindEnum
+from .page import PageSpec
+from .page import render_head_html
+from .page import render_page_header_html
 from .paths import path_enum
 from .renderer import render_markdown_to_html
 from .scanner import list_blogs
+from .update_subgroup import select_toc_blogs
+from .url_field import sync_url_field
+from .utils import build_blog_md_url
+from .utils import build_blog_url
 
 
 # Extensions copied along with the markdown source into the output
@@ -118,41 +139,52 @@ class BuildReport:
     # fmt: off
     built: list[BuiltBlog]
     skipped: list[SkippedBlog]
+    url_updated: list[Path] = dataclasses.field(default_factory=list)  # url line changed
     # fmt: on
 
 
-def build_one_blog(md_path: Path, blog_id: str, dir_built_root: Path) -> BuiltBlog:
+def build_one_blog(md_path: Path, spec: PageSpec, dir_built_root: Path) -> BuiltBlog:
     """
-    Render one blog and write its HTML and images to the output directory.
+    Render one page and write it, its raw markdown and its assets to the
+    output directory.
 
     :func:`build_all_blogs` calls this in worker processes, and it assumes:
 
-    - ``md_path`` is a buildable blog (the caller already checked it with
-      :func:`_classify_md`).
-    - ``blog_id`` matches the frontmatter (the caller extracted and
+    - ``md_path`` is a buildable page (the caller already checked its
+      ``blog_id``).
+    - ``spec.blog_id`` matches the front matter (the caller extracted and
       deduplicated it).
     - ``dir_built_root`` exists.
 
-    Output layout: ``dir_built_root / blog_id / index.html`` plus copies of all
-    asset files in the markdown's directory (images, ``.py`` attachments, and
-    hand-written ``-viz.html`` side pages; see :func:`is_copyable_asset` for the
-    rule; file names are kept).
+    Output layout: ``dir_built_root / blog_id / index.html``, ``index.md`` (a
+    verbatim copy of the source), plus copies of all asset files in the
+    markdown's directory (images, ``.py`` attachments, and hand-written
+    ``-viz.html`` side pages; see :func:`is_copyable_asset` for the rule; file
+    names are kept). Other ``.md`` files next to the source, such as
+    ``_plan.md``, are never copied.
     """
     content = md_path.read_text(encoding="utf-8")
-    html = render_markdown_to_html(content)
+    html = render_markdown_to_html(
+        content,
+        header_html=render_page_header_html(spec),
+        head_html=render_head_html(spec),
+    )
 
-    dir_blog_out = dir_built_root / blog_id
+    dir_blog_out = dir_built_root / spec.blog_id
     dir_blog_out.mkdir(parents=True, exist_ok=True)
-    (dir_blog_out / "index.html").write_text(html, encoding="utf-8")
+    (dir_blog_out / INDEX_HTML_FILENAME).write_text(html, encoding="utf-8")
+    (dir_blog_out / RAW_MD_FILENAME).write_text(content, encoding="utf-8")
 
     for entry in md_path.parent.iterdir():
         if entry.is_file() and is_copyable_asset(entry):
             shutil.copy2(entry, dir_blog_out / entry.name)
 
-    return BuiltBlog(md_path=md_path, blog_id=blog_id, out_dir=dir_blog_out)
+    return BuiltBlog(md_path=md_path, blog_id=spec.blog_id, out_dir=dir_blog_out)
 
 
 def build_all_blogs(
+    domain: str,
+    prefix: str,
     dir_blogs: Path | None = None,
     dir_built: Path | None = None,
     workers: int | None = None,
@@ -166,8 +198,12 @@ def build_all_blogs(
 
     Flow: clear the output directory (real_run only) → scan every ``.md`` →
     decide buildability with :func:`_classify_md` → fail fast on duplicate
-    ``blog_id`` → render in parallel (real_run only).
+    ``blog_id`` → write the ``url`` line of each buildable source README with
+    :func:`~.url_field.sync_url_field` (real_run only; a dry run lists the
+    files it would change) → render in parallel (real_run only).
 
+    :param domain: public domain, for the absolute links on each page.
+    :param prefix: public URL prefix, for the absolute links on each page.
     :param dir_blogs: source directory, defaults to :attr:`PathEnum.dir_blogs`.
     :param dir_built: output directory, defaults to
         :attr:`PathEnum.dir_tmp_blogs`. Cleared when ``real_run=True``; dry-run
@@ -189,6 +225,8 @@ def build_all_blogs(
     """
     with logger.disabled(disable=not verbose):
         return _build_all_blogs_impl(
+            domain=domain,
+            prefix=prefix,
             dir_blogs=dir_blogs,
             dir_built=dir_built,
             workers=workers,
@@ -197,36 +235,111 @@ def build_all_blogs(
         )
 
 
+def _date_text(field: DocField) -> str:
+    return field.value.isoformat() if field.is_valid else ""
+
+
+def _text(field: DocField) -> str:
+    return field.value if field.is_valid else ""
+
+
+def _make_spec(
+    kind: PageKindEnum,
+    blog_id: str,
+    metadata: BaseMetadata,
+    h1: DocField,
+    domain: str,
+    prefix: str,
+    articles: list[Link] | None = None,
+) -> PageSpec:
+    """Everything the page header needs, computed in the main process."""
+    md_url = build_blog_md_url(blog_id=blog_id, domain=domain, prefix=prefix)
+    if kind is PageKindEnum.subgroup:
+        ai_reader_url = build_subgroup_ai_reader_url(articles or [])
+    else:
+        ai_reader_url = build_blog_ai_reader_url(md_url)
+    return PageSpec(
+        kind=kind,
+        blog_id=blog_id,
+        page_url=build_blog_url(blog_id=blog_id, domain=domain, prefix=prefix),
+        md_url=md_url,
+        ai_reader_url=ai_reader_url,
+        title=_text(h1),
+        description=_text(metadata.description),
+        author=_text(getattr(metadata, "author", DocField())),
+        created_at=_date_text(metadata.created_at),
+        updated_at=_date_text(metadata.updated_at),
+    )
+
+
 def _classify_blogs(
     dir_blogs: Path,
     dir_built: Path,
+    domain: str,
+    prefix: str,
     skip_invalid: bool,
-) -> tuple[list[tuple[Path, str]], list[SkippedBlog]]:
-    """Scan every Blog directory and split them by blog_id status into
+) -> tuple[list[tuple[Path, PageSpec]], list[SkippedBlog]]:
+    """Scan every Blog and SubGroup and split them by blog_id status into
     buildable and skipped.
 
-    :returns: ``(valid, skipped)`` — each valid item is ``(md_path, blog_id)``.
+    :returns: ``(valid, skipped)`` — each valid item is ``(md_path, spec)``.
     :raises ValueError: when ``skip_invalid=False`` and an unbuildable file
         exists.
     """
     scan_result = list_blogs(dir_blogs=dir_blogs, valid_only=False)
-    # Collect every (path, blog_id_field) to build: Blog level + SubGroup level
-    all_entries: list[tuple[str, DocField]] = []
+    # (path, blog_id field, kind, metadata, h1 field, subgroup articles) for
+    # every page: Blog level + SubGroup level
+    entries: list[
+        tuple[str, DocField, PageKindEnum, BaseMetadata, DocField, list[Link] | None]
+    ] = []
     for _, _, blog in scan_result.flatten():
-        all_entries.append((blog.path, blog.doc.metadata.blog_id))
+        entries.append(
+            (
+                blog.path,
+                blog.doc.metadata.blog_id,
+                PageKindEnum.blog,
+                blog.doc.metadata,
+                blog.doc.prop.h1,
+                None,
+            )
+        )
     for g in scan_result.groups:
         for sg in g.subgroups:
-            all_entries.append((sg.subgroup.path, sg.subgroup.doc.metadata.blog_id))
-    logger.info(f"🔍 found {len(all_entries)} blog directories")
+            # The AI reader of a subgroup lists the same posts as its 文章目录.
+            articles = [
+                Link(
+                    title=b.doc.prop.h1.value,
+                    url=build_blog_md_url(
+                        blog_id=b.doc.metadata.blog_id.value,
+                        domain=domain,
+                        prefix=prefix,
+                    ),
+                )
+                for b in select_toc_blogs(sg.blogs)
+            ]
+            entries.append(
+                (
+                    sg.subgroup.path,
+                    sg.subgroup.doc.metadata.blog_id,
+                    PageKindEnum.subgroup,
+                    sg.subgroup.doc.metadata,
+                    sg.subgroup.doc.prop.h1,
+                    articles,
+                )
+            )
+    logger.info(f"🔍 found {len(entries)} blog directories")
 
-    valid: list[tuple[Path, str]] = []
+    valid: list[tuple[Path, PageSpec]] = []
     skipped: list[SkippedBlog] = []
-    for entry_path, bid_field in all_entries:
+    for entry_path, bid_field, kind, metadata, h1, articles in entries:
         md_path = Path(entry_path) / "README.md"
         if bid_field.is_valid:
-            valid.append((md_path, bid_field.value))
+            spec = _make_spec(
+                kind, bid_field.value, metadata, h1, domain, prefix, articles
+            )
+            valid.append((md_path, spec))
             logger.info(
-                f"  ✅ {md_path}  →  🌐 {dir_built / bid_field.value / 'index.html'}"
+                f"  ✅ {md_path}  →  🌐 {dir_built / bid_field.value / INDEX_HTML_FILENAME}"
             )
         else:
             if bid_field.status == FieldStatusEnum.MISSING:
@@ -244,11 +357,11 @@ def _classify_blogs(
     return valid, skipped
 
 
-def _check_duplicate_ids(valid: list[tuple[Path, str]]) -> None:
+def _check_duplicate_ids(valid: list[tuple[Path, PageSpec]]) -> None:
     """Check for duplicate blog_ids and fail fast with ValueError if any."""
     by_id: dict[str, list[Path]] = {}
-    for md_path, blog_id in valid:
-        by_id.setdefault(blog_id, []).append(md_path)
+    for md_path, spec in valid:
+        by_id.setdefault(spec.blog_id, []).append(md_path)
     duplicates = {bid: ps for bid, ps in by_id.items() if len(ps) > 1}
     if duplicates:
         lines = ["duplicate blog_id detected:"]
@@ -260,25 +373,23 @@ def _check_duplicate_ids(valid: list[tuple[Path, str]]) -> None:
 
 
 def _render_blogs(
-    valid: list[tuple[Path, str]],
+    valid: list[tuple[Path, PageSpec]],
     dir_built: Path,
     workers: int | None,
 ) -> list[BuiltBlog]:
     """Render all buildable blogs in parallel (or serially) and return the build records."""
     md_paths = [p for p, _ in valid]
-    blog_ids = [bid for _, bid in valid]
+    specs = [spec for _, spec in valid]
 
     if workers is None:
         workers = os.cpu_count() or 1
     logger.info(f"🛠️  rendering {len(valid)} blogs with {workers} workers")
 
     if workers <= 1 or len(valid) <= 1:
-        built = [
-            build_one_blog(p, bid, dir_built) for p, bid in zip(md_paths, blog_ids)
-        ]
+        built = [build_one_blog(p, spec, dir_built) for p, spec in zip(md_paths, specs)]
     else:
         with ProcessPoolExecutor(max_workers=workers) as ex:
-            built = list(ex.map(build_one_blog, md_paths, blog_ids, repeat(dir_built)))
+            built = list(ex.map(build_one_blog, md_paths, specs, repeat(dir_built)))
 
     for b in built:
         logger.info(f"  🖼️  {b.blog_id}  →  {b.out_dir}")
@@ -286,6 +397,8 @@ def _render_blogs(
 
 
 def _build_all_blogs_impl(
+    domain: str,
+    prefix: str,
     dir_blogs: Path | None,
     dir_built: Path | None,
     workers: int | None,
@@ -308,26 +421,39 @@ def _build_all_blogs_impl(
         logger.info(f"🧹 cleared {dir_built}")
 
     # === 2. Scan + classify ===
-    valid, skipped = _classify_blogs(dir_blogs, dir_built, skip_invalid)
+    valid, skipped = _classify_blogs(dir_blogs, dir_built, domain, prefix, skip_invalid)
 
     # === 3. Duplicate blog_id check ===
     _check_duplicate_ids(valid)
 
-    # === 4. Render ===
+    # === 4. Refresh the url line of each source README ===
+    # Before rendering, so the published index.md carries the current link.
+    url_updated = [
+        md_path
+        for md_path, _ in valid
+        if sync_url_field(md_path, domain=domain, prefix=prefix, real_run=real_run)
+    ]
+    for md_path in url_updated:
+        logger.info(f"  🔗 url refreshed: {md_path}")
+
+    # === 5. Render ===
     if not valid:
         logger.info("⚪ nothing buildable found")
         return BuildReport(built=[], skipped=skipped)
 
     if not real_run:
         built = [
-            BuiltBlog(md_path=p, blog_id=bid, out_dir=dir_built / bid)
-            for p, bid in valid
+            BuiltBlog(md_path=p, blog_id=spec.blog_id, out_dir=dir_built / spec.blog_id)
+            for p, spec in valid
         ]
         logger.info(
             f"📝 dry-run: {len(built)} would be rendered, {len(skipped)} skipped"
         )
-        return BuildReport(built=built, skipped=skipped)
+        return BuildReport(built=built, skipped=skipped, url_updated=url_updated)
 
     built = _render_blogs(valid, dir_built, workers)
-    logger.info(f"🎉 done: built={len(built)}, skipped={len(skipped)}")
-    return BuildReport(built=built, skipped=skipped)
+    logger.info(
+        f"🎉 done: built={len(built)}, skipped={len(skipped)}, "
+        f"url refreshed={len(url_updated)}"
+    )
+    return BuildReport(built=built, skipped=skipped, url_updated=url_updated)

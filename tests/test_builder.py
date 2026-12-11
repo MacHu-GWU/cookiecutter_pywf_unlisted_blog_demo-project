@@ -1,38 +1,52 @@
 # -*- coding: utf-8 -*-
 
 """
-单测 ``cookiecutter_pywf_unlisted_blog_demo.builder`` — 博客构建管线.
+Unit tests for ``cookiecutter_pywf_unlisted_blog_demo.builder``, the blog build
+pipeline.
 
-使用 ``tests/data/blogs`` 下的固定测试数据, 产物写到 ``tmp_path``.
+Most tests build the fixed data under ``tests/data/blogs`` and write the output
+to ``tmp_path``.
 
-构建范围是 Blog **和** SubGroup 两个层级: SubGroup README 是系列索引页,
-同样带 blog_id, 同样发布成 HTML. Group README 不参与构建.
+Both the Blog and the SubGroup level are built: a SubGroup README is the series
+index page, has a blog_id too, and is published as HTML. Group READMEs are
+never built.
 """
 
+from cookiecutter_pywf_unlisted_blog_demo.builder import BuildReport
 from cookiecutter_pywf_unlisted_blog_demo.builder import build_all_blogs
 from cookiecutter_pywf_unlisted_blog_demo.builder import build_one_blog
 from cookiecutter_pywf_unlisted_blog_demo.builder import is_copyable_asset
 
 import pytest
 
+import html
 import re
+import shutil
 from pathlib import Path
+from urllib.parse import unquote
 
+from cookiecutter_pywf_unlisted_blog_demo.constants import AI_READER_BASE_URL
 from cookiecutter_pywf_unlisted_blog_demo.init import init_blog
 from cookiecutter_pywf_unlisted_blog_demo.init import init_group
 from cookiecutter_pywf_unlisted_blog_demo.init import init_subgroup
+from cookiecutter_pywf_unlisted_blog_demo.page import PageKindEnum
+from cookiecutter_pywf_unlisted_blog_demo.page import PageSpec
 from cookiecutter_pywf_unlisted_blog_demo.parser import parse_blog
 from cookiecutter_pywf_unlisted_blog_demo.parser import parse_subgroup
+from cookiecutter_pywf_unlisted_blog_demo.paths import path_enum
 from cookiecutter_pywf_unlisted_blog_demo.update_subgroup import update_all_subgroups
 from cookiecutter_pywf_unlisted_blog_demo.utils import is_valid_blog_id
 
 DIR_TEST_BLOGS = Path(__file__).parent / "data" / "blogs"
 
-# 测试数据中已知的 VALID blog_id (见 tests/data/blogs/ 下的 README.md).
+DOMAIN = "ubdemo-blogs.example.com"
+PREFIX = "ubdemo-prefix/blogs"
+
+# Known VALID blog_ids in the test data (see the README.md files under
+# tests/data/blogs/).
 #
-# builder 构建 Blog 和 SubGroup 两个层级 —— SubGroup README 是系列索引页,
-# 同样有 blog_id, 同样要发布成 HTML. 两组分开列是为了让"少建了索引页"和
-# "少建了博文"这两种回归各自报在自己那一行上.
+# Blog and SubGroup pages are listed apart, so that "an index page was not
+# built" and "a post was not built" each fail on their own line.
 VALID_BLOG_IDS = {
     "Tb4kRm7xNcWq2pYh",  # valid-group/valid-subgroup/01-intro-to-html
     "Jf8sVn3dKwXe5gZt",  # valid-group/valid-subgroup/02-css-layouts
@@ -48,33 +62,72 @@ VALID_SUBGROUP_IDS = {
 VALID_IDS = VALID_BLOG_IDS | VALID_SUBGROUP_IDS
 
 
+def _copy_test_blogs(tmp_path: Path) -> Path:
+    """
+    A private copy of the fixture tree: a real build writes the ``url`` line
+    into each source README, and must never touch ``tests/data``.
+    """
+    dst = tmp_path / "src-blogs"
+    if not dst.exists():
+        shutil.copytree(DIR_TEST_BLOGS, dst)
+    return dst
+
+
+def _make_spec(blog_id: str, description: str = "A description") -> PageSpec:
+    base = f"https://{DOMAIN}/{PREFIX}/{blog_id}"
+    return PageSpec(
+        kind=PageKindEnum.blog,
+        blog_id=blog_id,
+        page_url=f"{base}/index.html",
+        md_url=f"{base}/index.md",
+        ai_reader_url=f"{AI_READER_BASE_URL}prompt",
+        description=description,
+        author="Alice",
+        created_at="2025-03-10",
+        updated_at="2025-03-11",
+    )
+
+
+def _assert_raw_md_is_verbatim(report: BuildReport) -> None:
+    for b in report.built:
+        assert (b.out_dir / "index.md").read_bytes() == b.md_path.read_bytes()
+
+
 # ============================================================================
 # build_one_blog
 # ============================================================================
 
 
 class TestBuildOneBlog:
-    def test_renders_index_html(self, tmp_path):
+    def test_renders_index_html_and_index_md(self, tmp_path):
         md_path = (
             DIR_TEST_BLOGS / "valid-group/valid-subgroup/01-intro-to-html/README.md"
         )
         blog_id = "Tb4kRm7xNcWq2pYh"
 
-        result = build_one_blog(md_path, blog_id, tmp_path)
+        result = build_one_blog(md_path, _make_spec(blog_id), tmp_path)
         assert result.blog_id == blog_id
+        assert result.md_path == md_path
         assert result.out_dir == tmp_path / blog_id
 
-        index_html = tmp_path / blog_id / "index.html"
-        assert index_html.is_file()
-        content = index_html.read_text(encoding="utf-8")
+        content = (tmp_path / blog_id / "index.html").read_text(encoding="utf-8")
         assert "<html" in content.lower()
         assert "Introduction to HTML" in content
+        # The generated header follows the H1, and <head> points at the raw md.
+        assert content.index("</h1>") < content.index('class="ub-page-header"')
+        assert '<link rel="alternate" type="text/markdown" href="index.md">' in content
+        assert '<meta name="description" content="A description">' in content
+        assert 'href="index.md"' in content
 
-    def test_copies_viz_html_but_not_plain_html(self, tmp_path):
+        # index.md is a byte-for-byte copy of the source README.md.
+        assert (tmp_path / blog_id / "index.md").read_bytes() == md_path.read_bytes()
+
+    def test_copies_assets_but_not_plain_html_or_other_md(self, tmp_path):
         """
-        源目录里的 ``-viz.html`` 附页跟着搬走, 不带该后缀的 ``.html`` 留在本地.
-
-        后者的典型来源是本地预览产物和浏览器另存的网页快照, 它们不该上线.
+        A ``-viz.html`` side page goes along; an ``.html`` without that suffix
+        stays local (usually a local preview or a saved web page), and so does
+        every ``.md`` other than the generated ``index.md``, such as a
+        ``_plan.md`` planning note.
         """
         dir_src = tmp_path / "src"
         dir_src.mkdir()
@@ -86,18 +139,23 @@ class TestBuildOneBlog:
         (dir_src / "scratch.html").write_text("<p>scratch</p>", encoding="utf-8")
         (dir_src / "diagram.svg").write_text("<svg/>", encoding="utf-8")
         (dir_src / "notes.txt").write_text("nope", encoding="utf-8")
+        (dir_src / "_plan.md").write_text("# plan\n", encoding="utf-8")
+        (dir_src / "draft.md").write_text("# draft\n", encoding="utf-8")
+        (dir_src / "assets").mkdir()
 
         dir_out = tmp_path / "out"
         dir_out.mkdir()
-        build_one_blog(dir_src / "README.md", "Tb4kRm7xNcWq2pYh", dir_out)
+        build_one_blog(dir_src / "README.md", _make_spec("Tb4kRm7xNcWq2pYh"), dir_out)
 
         dir_blog = dir_out / "Tb4kRm7xNcWq2pYh"
-        assert (dir_blog / "roadmap-viz.html").is_file()
-        assert (dir_blog / "diagram.svg").is_file()
-        assert (dir_blog / "scratch.html").exists() is False
-        assert (dir_blog / "notes.txt").exists() is False
+        assert sorted(p.name for p in dir_blog.iterdir()) == [
+            "diagram.svg",
+            "index.html",
+            "index.md",
+            "roadmap-viz.html",
+        ]
 
-        # 正文是 builder 渲染的, 没有被源目录里的任何 HTML 顶掉.
+        # The body is rendered by the builder; no source HTML replaced it.
         assert "<html" in (dir_blog / "index.html").read_text(encoding="utf-8").lower()
 
 
@@ -113,9 +171,13 @@ class TestIsCopyableAsset:
             ("ROADMAP-VIZ.HTML", True),
             ("scratch.html", False),
             ("index.html", False),
-            ("viz.html", False),  # 后缀标记要求前面还有内容
+            ("viz.html", False),  # the suffix marker needs a name before it
             ("notes.txt", False),
             (".DS_Store", False),
+            ("README.md", False),  # index.md is written by the builder
+            ("index.md", False),
+            ("_plan.md", False),
+            ("NOTES.MD", False),
         ],
     )
     def test_matrix(self, name, expected):
@@ -123,14 +185,24 @@ class TestIsCopyableAsset:
 
 
 # ============================================================================
-# build_all_blogs — dry-run
+# build_all_blogs: dry-run
 # ============================================================================
 
 
 class TestDryRun:
+    def test_dry_run_defaults_to_repo_paths(self):
+        """Without paths, the repo's ``blogs/`` is scanned; dry-run writes nothing."""
+        report = build_all_blogs(domain=DOMAIN, prefix=PREFIX)
+        assert report.built
+        for b in report.built:
+            assert b.md_path.is_relative_to(path_enum.dir_blogs)
+            assert b.out_dir == path_enum.dir_tmp_blogs / b.blog_id
+
     def test_dry_run_no_output_written(self, tmp_path):
         report = build_all_blogs(
-            dir_blogs=DIR_TEST_BLOGS,
+            domain=DOMAIN,
+            prefix=PREFIX,
+            dir_blogs=_copy_test_blogs(tmp_path),
             dir_built=tmp_path / "out",
             real_run=False,
         )
@@ -139,17 +211,19 @@ class TestDryRun:
 
     def test_dry_run_reports_skipped(self, tmp_path):
         report = build_all_blogs(
-            dir_blogs=DIR_TEST_BLOGS,
+            domain=DOMAIN,
+            prefix=PREFIX,
+            dir_blogs=_copy_test_blogs(tmp_path),
             dir_built=tmp_path / "out",
             real_run=False,
         )
         assert len(report.skipped) > 0
         reasons = [s.reason for s in report.skipped]
-        assert any("blog_id" in r for r in reasons)
+        assert any("invalid blog_id" in r for r in reasons)
 
 
 # ============================================================================
-# build_all_blogs — real-run
+# build_all_blogs: real-run
 # ============================================================================
 
 
@@ -157,20 +231,68 @@ class TestRealRun:
     def test_real_run_creates_output(self, tmp_path):
         out = tmp_path / "out"
         report = build_all_blogs(
-            dir_blogs=DIR_TEST_BLOGS,
+            domain=DOMAIN,
+            prefix=PREFIX,
+            dir_blogs=_copy_test_blogs(tmp_path),
             dir_built=out,
             workers=1,
             real_run=True,
+            verbose=True,
         )
         assert {b.blog_id for b in report.built} == VALID_IDS
         for b in report.built:
             assert (b.out_dir / "index.html").is_file()
+        _assert_raw_md_is_verbatim(report)
+
+    def test_real_run_writes_url_into_sources(self, tmp_path):
+        """
+        Every built page's source README gets its own ``url`` right below
+        ``blog_id``, before rendering, so ``index.md`` carries it too. A second
+        build changes nothing.
+        """
+        src = _copy_test_blogs(tmp_path)
+        kwargs = dict(
+            domain=DOMAIN,
+            prefix=PREFIX,
+            dir_blogs=src,
+            dir_built=tmp_path / "out",
+            workers=1,
+            real_run=True,
+        )
+        report = build_all_blogs(**kwargs)
+        assert sorted(report.url_updated) == sorted(b.md_path for b in report.built)
+        for b in report.built:
+            text = b.md_path.read_text(encoding="utf-8")
+            url = f"https://{DOMAIN}/{PREFIX}/{b.blog_id}/index.html"
+            assert f"blog_id: {b.blog_id}\nurl: {url}\n" in text
+            assert (b.out_dir / "index.md").read_text(encoding="utf-8") == text
+        # Skipped pages (no valid blog_id) are not touched.
+        for skipped in report.skipped:
+            if skipped.md_path.is_file():
+                text = skipped.md_path.read_text(encoding="utf-8")
+                assert "\nurl: " not in text
+        assert build_all_blogs(**kwargs).url_updated == []
+
+    def test_dry_run_lists_url_updates_without_writing(self, tmp_path):
+        src = _copy_test_blogs(tmp_path)
+        before = {p: p.read_bytes() for p in src.rglob("README.md")}
+        report = build_all_blogs(
+            domain=DOMAIN,
+            prefix=PREFIX,
+            dir_blogs=src,
+            dir_built=tmp_path / "out",
+            real_run=False,
+        )
+        assert sorted(report.url_updated) == sorted(b.md_path for b in report.built)
+        assert {p: p.read_bytes() for p in src.rglob("README.md")} == before
 
     def test_real_run_builds_subgroup_index_pages(self, tmp_path):
-        """SubGroup README 是系列索引页, 和博文一样要渲染成 HTML."""
+        """A SubGroup README is the series index page, rendered like a post."""
         out = tmp_path / "out"
         report = build_all_blogs(
-            dir_blogs=DIR_TEST_BLOGS,
+            domain=DOMAIN,
+            prefix=PREFIX,
+            dir_blogs=_copy_test_blogs(tmp_path),
             dir_built=out,
             workers=1,
             real_run=True,
@@ -179,6 +301,7 @@ class TestRealRun:
         assert VALID_SUBGROUP_IDS <= built_ids
         for blog_id in VALID_SUBGROUP_IDS:
             assert (out / blog_id / "index.html").is_file()
+            assert (out / blog_id / "index.md").is_file()
 
     def test_real_run_clears_stale_output(self, tmp_path):
         out = tmp_path / "out"
@@ -187,28 +310,35 @@ class TestRealRun:
         (stale / "index.html").write_text("old", encoding="utf-8")
 
         build_all_blogs(
-            dir_blogs=DIR_TEST_BLOGS,
+            domain=DOMAIN,
+            prefix=PREFIX,
+            dir_blogs=_copy_test_blogs(tmp_path),
             dir_built=out,
             workers=1,
             real_run=True,
         )
         assert not stale.exists()
 
-    def test_real_run_multiprocess(self, tmp_path):
+    @pytest.mark.parametrize("workers", [2, None])
+    def test_real_run_multiprocess(self, tmp_path, workers):
+        """``workers=None`` uses ``os.cpu_count()`` processes."""
         out = tmp_path / "out"
         report = build_all_blogs(
-            dir_blogs=DIR_TEST_BLOGS,
+            domain=DOMAIN,
+            prefix=PREFIX,
+            dir_blogs=_copy_test_blogs(tmp_path),
             dir_built=out,
-            workers=2,
+            workers=workers,
             real_run=True,
         )
         assert {b.blog_id for b in report.built} == VALID_IDS
         for b in report.built:
             assert (b.out_dir / "index.html").is_file()
+        _assert_raw_md_is_verbatim(report)
 
 
 # ============================================================================
-# skip_invalid=False
+# skip_invalid=False and skip reasons
 # ============================================================================
 
 
@@ -216,11 +346,32 @@ class TestSkipInvalidFalse:
     def test_raises_on_invalid(self, tmp_path):
         with pytest.raises(ValueError, match="blog_id"):
             build_all_blogs(
-                dir_blogs=DIR_TEST_BLOGS,
+                domain=DOMAIN,
+                prefix=PREFIX,
+                dir_blogs=_copy_test_blogs(tmp_path),
                 dir_built=tmp_path / "out",
                 skip_invalid=False,
                 real_run=False,
             )
+
+
+class TestMissingBlogId:
+    def test_missing_blog_id_is_skipped_with_repair_hint(self, tmp_path):
+        """A page without ``blog_id`` is skipped and the reason names the fix."""
+        sg = tmp_path / "blogs" / "g" / "sg"
+        sg.mkdir(parents=True)
+        (sg / "README.md").write_text("# SG\n", encoding="utf-8")
+
+        report = build_all_blogs(
+            domain=DOMAIN,
+            prefix=PREFIX,
+            dir_blogs=tmp_path / "blogs",
+            dir_built=tmp_path / "out",
+            real_run=True,
+        )
+        assert report.built == []
+        assert [s.md_path for s in report.skipped] == [sg / "README.md"]
+        assert "repair-blog-ids" in report.skipped[0].reason
 
 
 # ============================================================================
@@ -230,27 +381,27 @@ class TestSkipInvalidFalse:
 
 class TestDuplicateBlogId:
     def test_duplicate_raises(self, tmp_path):
-        """构造含重复 blog_id 的目录, 应 fail-fast."""
+        """A duplicate blog_id fails fast."""
         dup_dir = tmp_path / "blogs" / "g" / "sg"
         dup_dir.mkdir(parents=True)
-        # SubGroup README (scanner 需要它来识别 SubGroup)
+        # SubGroup README (the scanner needs it to recognize the SubGroup)
         (dup_dir / "README.md").write_text(
-            "---\nblog_id: SGxxxxxxxxxxxxxxx\n---\n\n# SG\n\n"
-            "> - **更新时间**: 2026-05-16\n",
+            "---\nblog_id: SGxxxxxxxxxxxxxx\n---\n\n# SG\n",
             encoding="utf-8",
         )
         for name in ("01-a", "02-b"):
             d = dup_dir / name
             d.mkdir(parents=True)
             (d / "README.md").write_text(
-                "---\nblog_id: DUPDUPxyz2345678\n---\n\n"
-                "# Title\n\n> - **主题**: x\n> - **作者**: UbdemoAuthor\n"
-                "> - **更新时间**: 2026-05-16\n",
+                "---\nblog_id: DUPDUPxyz2345678\nauthor: UbdemoAuthor\n---\n\n"
+                "# Title\n",
                 encoding="utf-8",
             )
 
         with pytest.raises(ValueError, match="duplicate"):
             build_all_blogs(
+                domain=DOMAIN,
+                prefix=PREFIX,
                 dir_blogs=tmp_path / "blogs",
                 dir_built=tmp_path / "out",
                 real_run=False,
@@ -267,6 +418,8 @@ class TestEmptyDir:
         blogs = tmp_path / "blogs"
         blogs.mkdir()
         report = build_all_blogs(
+            domain=DOMAIN,
+            prefix=PREFIX,
             dir_blogs=blogs,
             dir_built=tmp_path / "out",
             real_run=False,
@@ -279,80 +432,130 @@ class TestEmptyDir:
 # Core invariant: one link never leads to the others
 # ============================================================================
 #
-# 这个模板的核心不变量: 单篇文章拿到链接就能打开, 但拿到一个链接不能找到其他
-# 链接. 唯一的例外是 subgroup 合集页, 它按设计列出本 subgroup 的全部文章 (而且
-# 只列本 subgroup 的). 下面的测试用和日常发布一样的流程 (init → update-subgroup
-# → build) 造一棵 1 group / 2 subgroup / 每个 2 篇的树, 然后检查构建产物.
+# The core invariant of this template: a single post opens from its own link,
+# but one link never leads to the others. The one exception is the subgroup
+# index page, which by design lists every post of its own subgroup (and only
+# those). The fixture builds a tree of 1 group / 2 subgroups / 2 posts each
+# with the same flow as a normal publish (init -> update-subgroup -> build),
+# then the tests check the build output.
 #
-# 作者偶尔在正文里手写指向其他文章的链接是允许的 (写作规范只是建议不要这样做),
-# 所以这里的文章正文都不含手写链接: 测试守住的是 "系统自己不生成任何跨页链接".
+# Authors may occasionally hand-write a link to another post in a body (the
+# writing standard only advises against it), so the bodies here hold no
+# hand-written links: the tests guard that the system itself never generates a
+# cross-page link.
 
-_DOMAIN = "ubdemo-blogs.example.com"
-_PREFIX = "ubdemo-prefix/blogs"
 _SERIES = {
     "series-alpha": ["01-alpha-one", "02-alpha-two"],
     "series-beta": ["01-beta-one", "02-beta-two"],
 }
-_PAGE_URL_RE = re.compile(
-    re.escape(f"https://{_DOMAIN}/{_PREFIX}/") + r"([^/\s\"'<>)]+)/index\.html"
+# Any reference to a published page or its raw markdown, absolute.
+_PAGE_REF_RE = re.compile(
+    re.escape(f"https://{DOMAIN}/{PREFIX}/")
+    + r"([^/\s\"'<>()\[\]]+)/index\.(?:html|md)"
 )
+_AI_READER_HREF_RE = re.compile(r'<li class="ub-ai-reader">.*?<a href="([^"]+)"')
+# The value of the ``Copy share text`` button.
+_SHARE_TEXT_RE = re.compile(r'data-copy="([^"]*)"[^>]*>Copy share text<')
+# A ``.md`` planning note next to a post; it must never reach the output.
+_PLAN_MD = "_plan.md"
 
 
 @pytest.fixture
 def unlisted_site(tmp_path) -> dict:
-    """造一棵 blog 树并完整构建, 返回 blog_id 映射和产物目录."""
+    """Build a blog tree end to end; return the blog_id maps and the output dir."""
     blogs = tmp_path / "blogs"
     init_group(blogs / "demo-group", h1="Demo Group")
     subgroup_ids: dict[str, str] = {}
     blog_ids: dict[str, dict[str, str]] = {}
+    sources: dict[str, Path] = {}
     for sg_name, blog_names in _SERIES.items():
         sg_dir = blogs / "demo-group" / sg_name
-        init_subgroup(sg_dir, h1=f"Series {sg_name}", domain=_DOMAIN, prefix=_PREFIX)
-        subgroup_ids[sg_name] = parse_subgroup(
-            (sg_dir / "README.md").read_text(encoding="utf-8")
-        ).metadata.blog_id.value
+        init_subgroup(
+            sg_dir,
+            h1=f"Series {sg_name}",
+            description=f"What {sg_name} covers.",
+        )
+        (sg_dir / _PLAN_MD).write_text("# Series plan\n", encoding="utf-8")
         blog_ids[sg_name] = {}
         for blog_name in blog_names:
             blog_dir = sg_dir / blog_name
             readme = init_blog(
                 blog_dir,
                 h1=f"Post {blog_name}",
-                domain=_DOMAIN,
-                prefix=_PREFIX,
                 author="UbdemoAuthor",
+                description=f"What {blog_name} covers.",
             )
             with readme.open("a", encoding="utf-8") as f:
-                f.write("\n正文段落.\n\n![图](cover.svg)\n")
+                f.write("\nBody paragraph.\n\n![figure](cover.svg)\n")
             (blog_dir / "cover.svg").write_text("<svg/>", encoding="utf-8")
-            blog_ids[sg_name][blog_name] = parse_blog(
+            blog_id = parse_blog(
                 readme.read_text(encoding="utf-8")
             ).metadata.blog_id.value
-    update_all_subgroups(dir_blogs=blogs, real_run=True)
+            blog_ids[sg_name][blog_name] = blog_id
+            sources[blog_id] = readme
+        # A planning note next to one post, as ubdemo-plan / ubdemo-write leave.
+        (sg_dir / blog_names[0] / _PLAN_MD).write_text(
+            "# Plan\n\n- next: write the second post\n", encoding="utf-8"
+        )
+    update_all_subgroups(domain=DOMAIN, prefix=PREFIX, dir_blogs=blogs, real_run=True)
+    for sg_name in _SERIES:
+        sg_readme = blogs / "demo-group" / sg_name / "README.md"
+        sg_id = parse_subgroup(
+            sg_readme.read_text(encoding="utf-8")
+        ).metadata.blog_id.value
+        subgroup_ids[sg_name] = sg_id
+        sources[sg_id] = sg_readme
     dir_built = tmp_path / "out"
-    build_all_blogs(dir_blogs=blogs, dir_built=dir_built, real_run=True, workers=1)
+    build_all_blogs(
+        domain=DOMAIN,
+        prefix=PREFIX,
+        dir_blogs=blogs,
+        dir_built=dir_built,
+        real_run=True,
+        workers=1,
+    )
     return {
         "dir_built": dir_built,
         "subgroup_ids": subgroup_ids,
         "blog_ids": blog_ids,
+        "sources": sources,
     }
 
 
-def _linked_page_ids(html: str) -> set[str]:
-    return set(_PAGE_URL_RE.findall(html))
+def _decode(text: str) -> str:
+    """HTML-unescape, then URL-decode, so the AI reader deeplink prompt is visible."""
+    return unquote(html.unescape(text))
+
+
+def _referenced_page_ids(text: str) -> set[str]:
+    return set(_PAGE_REF_RE.findall(_decode(text)))
+
+
+def _ai_reader_prompt(page_html: str) -> str:
+    match = _AI_READER_HREF_RE.search(page_html)
+    assert match is not None
+    href = html.unescape(match.group(1))
+    assert href.startswith(AI_READER_BASE_URL)
+    return unquote(href[len(AI_READER_BASE_URL) :])
+
+
+def _all_page_ids(site: dict) -> set[str]:
+    ids = set(site["subgroup_ids"].values())
+    for blog_map in site["blog_ids"].values():
+        ids |= set(blog_map.values())
+    return ids
 
 
 class TestUnlistedInvariant:
     def test_top_level_has_only_page_dirs(self, unlisted_site):
-        """产物根目录下只有 ``<blog_id>/`` 目录: 没有首页, 归档页, sitemap, RSS, robots.txt."""
+        """The output root holds only ``<blog_id>/`` dirs: no home page, archive, sitemap, feed, robots.txt."""
         dir_built = unlisted_site["dir_built"]
-        expected = set(unlisted_site["subgroup_ids"].values())
-        for ids in unlisted_site["blog_ids"].values():
-            expected |= set(ids.values())
         entries = list(dir_built.iterdir())
         assert all(p.is_dir() for p in entries)
-        assert {p.name for p in entries} == expected
+        assert {p.name for p in entries} == _all_page_ids(unlisted_site)
         for name in [
             "index.html",
+            "index.md",
             "sitemap.xml",
             "rss.xml",
             "feed.xml",
@@ -360,48 +563,140 @@ class TestUnlistedInvariant:
             "robots.txt",
         ]:
             assert not (dir_built / name).exists()
-        all_files = [p.name for p in dir_built.rglob("*") if p.is_file()]
+        all_files = [p.name.lower() for p in dir_built.rglob("*") if p.is_file()]
         assert not any(
-            n.startswith("sitemap") or n.endswith((".xml", ".rss")) for n in all_files
+            n.startswith(("sitemap", "rss", "atom", "feed", "robots"))
+            or n.endswith((".xml", ".rss", ".txt"))
+            for n in all_files
         )
+        # Page dirs are flat: no nested directory anywhere.
+        assert all(p.is_file() for d in entries for p in d.iterdir())
 
     def test_group_is_never_built(self, unlisted_site):
-        """group 不是页面: 产物里没有任何文件提到 group 名."""
-        for p in unlisted_site["dir_built"].rglob("*.html"):
-            assert "Demo Group" not in p.read_text(encoding="utf-8")
+        """A group is not a page: no output file mentions the group name."""
+        for p in unlisted_site["dir_built"].rglob("*"):
+            if p.suffix in (".html", ".md"):
+                text = p.read_text(encoding="utf-8")
+                assert "Demo Group" not in text
+                assert "demo-group" not in text
 
     def test_blog_page_links_only_to_itself(self, unlisted_site):
-        """blog 页里唯一指向站内页面的链接是它自己的 ``本文链接``, 不链接 subgroup 或其他 blog."""
+        """
+        A blog page, and its published raw markdown, reference no page but its
+        own: not in a link, a copy button, nor inside the AI reader prompt.
+        """
         dir_built = unlisted_site["dir_built"]
-        for ids in unlisted_site["blog_ids"].values():
-            for blog_id in ids.values():
-                html = (dir_built / blog_id / "index.html").read_text(encoding="utf-8")
-                assert _linked_page_ids(html) == {blog_id}
+        for blog_map in unlisted_site["blog_ids"].values():
+            for blog_id in blog_map.values():
+                page_html = (dir_built / blog_id / "index.html").read_text(
+                    encoding="utf-8"
+                )
+                assert _referenced_page_ids(page_html) == {blog_id}
+                raw_md = (dir_built / blog_id / "index.md").read_text(encoding="utf-8")
+                # The url line names the page itself.
+                assert _referenced_page_ids(raw_md) == {blog_id}
+
+                # The AI reader prompt names exactly this post's index.md.
+                prompt = _ai_reader_prompt(page_html)
+                own_md_url = f"https://{DOMAIN}/{PREFIX}/{blog_id}/index.md"
+                assert _PAGE_REF_RE.findall(prompt) == [blog_id]
+                assert own_md_url in prompt
+
+                # Relative links stay inside the page's own directory.
+                for ref in re.findall(r'(?:href|src)="([^"]+)"', page_html):
+                    if ref.startswith(("https://", "http://", "#", "data:")):
+                        continue
+                    assert "/" not in ref and ".." not in ref, ref
 
     def test_subgroup_page_links_only_its_own_blogs(self, unlisted_site):
-        """subgroup 合集页列出本 subgroup 的全部文章, 不列其他 subgroup 的文章."""
+        """
+        A subgroup index page references every post of its own subgroup plus
+        itself, and nothing else; its AI reader prompt lists exactly the same
+        posts as its 文章目录, in the same order.
+        """
         dir_built = unlisted_site["dir_built"]
         for sg_name, sg_id in unlisted_site["subgroup_ids"].items():
-            html = (dir_built / sg_id / "index.html").read_text(encoding="utf-8")
+            page_html = (dir_built / sg_id / "index.html").read_text(encoding="utf-8")
             own_blogs = set(unlisted_site["blog_ids"][sg_name].values())
-            assert _linked_page_ids(html) == own_blogs | {sg_id}
+            assert _referenced_page_ids(page_html) == own_blogs | {sg_id}
+            raw_md = (dir_built / sg_id / "index.md").read_text(encoding="utf-8")
+            # Its own blogs (文章目录) plus itself (the url line), nothing else.
+            assert _referenced_page_ids(raw_md) == own_blogs | {sg_id}
+
+            toc_ids = [
+                _PAGE_REF_RE.search(link.url).group(1)
+                for link in parse_subgroup(raw_md).prop.toc.value
+            ]
+            prompt_ids = _PAGE_REF_RE.findall(_ai_reader_prompt(page_html))
+            assert prompt_ids == toc_ids
+            assert set(toc_ids) == own_blogs
+            # The prompt points at the raw markdown, never the HTML page.
+            assert "/index.html" not in _ai_reader_prompt(page_html)
 
     def test_every_page_is_noindex(self, unlisted_site):
-        """每个构建出来的页面都带 noindex 和 no-referrer."""
+        """Every built page carries noindex,nofollow and no-referrer."""
         pages = list(unlisted_site["dir_built"].glob("*/index.html"))
         assert len(pages) == 6
         for p in pages:
-            html = p.read_text(encoding="utf-8")
-            assert '<meta name="robots" content="noindex,nofollow">' in html
-            assert '<meta name="referrer" content="no-referrer">' in html
+            page_html = p.read_text(encoding="utf-8")
+            assert '<meta name="robots" content="noindex,nofollow">' in page_html
+            assert '<meta name="referrer" content="no-referrer">' in page_html
 
     def test_page_dir_names_are_unguessable(self, unlisted_site):
-        """页面目录名就是 blog_id: 合法的随机 ID, 不含序号, 标题 slug 或 group / subgroup 名."""
+        """A page dir name is its blog_id: a valid random ID, with no sequence, slug, or group / subgroup name."""
         names = [p.name for p in unlisted_site["dir_built"].iterdir()]
         for name in names:
             assert is_valid_blog_id(name)
             for word in ["demo-group", "series", "alpha", "beta", "01", "02"]:
                 assert word not in name.lower()
+
+    def test_raw_md_is_verbatim_and_plan_md_stays_local(self, unlisted_site):
+        """
+        Every page dir has ``index.md``, byte-identical to its source README.md,
+        and it is the only ``.md`` in the output: the ``_plan.md`` next to a
+        post and next to each subgroup README never leaves the machine.
+        """
+        dir_built = unlisted_site["dir_built"]
+        sources = unlisted_site["sources"]
+        assert set(sources) == _all_page_ids(unlisted_site)
+        # The planning notes really sit next to the sources.
+        for sg_name, blog_names in _SERIES.items():
+            sg_id = unlisted_site["subgroup_ids"][sg_name]
+            first_blog_id = unlisted_site["blog_ids"][sg_name][blog_names[0]]
+            assert (sources[sg_id].parent / _PLAN_MD).is_file()
+            assert (sources[first_blog_id].parent / _PLAN_MD).is_file()
+        for blog_id, source in sources.items():
+            assert (
+                dir_built / blog_id / "index.md"
+            ).read_bytes() == source.read_bytes()
+        md_files = [p for p in dir_built.rglob("*") if p.suffix.lower() == ".md"]
+        assert len(md_files) == len(sources)
+        assert all(p.name == "index.md" for p in md_files)
+        assert not list(dir_built.rglob("_*"))
+
+    def test_share_text_names_only_its_own_page(self, unlisted_site):
+        """
+        The ``Copy share text`` button holds the H1 and the page's own link,
+        no AI reader link, and never names another page.
+        """
+        dir_built = unlisted_site["dir_built"]
+        pages = [
+            (f"Post {blog_name}", blog_id, "本文链接")
+            for sg_name, blog_map in unlisted_site["blog_ids"].items()
+            for blog_name, blog_id in blog_map.items()
+        ] + [
+            (f"Series {sg_name}", sg_id, "本系列链接")
+            for sg_name, sg_id in unlisted_site["subgroup_ids"].items()
+        ]
+        for title, page_id, link_label in pages:
+            page_html = (dir_built / page_id / "index.html").read_text(encoding="utf-8")
+            share = html.unescape(_SHARE_TEXT_RE.search(page_html).group(1))
+            assert share.startswith(f"# {title}\n\n")
+            page_url = f"https://{DOMAIN}/{PREFIX}/{page_id}/index.html"
+            assert f"- {link_label}: {page_url}\n" in share
+            # No AI reader link; the only page named is this one.
+            assert AI_READER_BASE_URL not in share
+            assert set(_PAGE_REF_RE.findall(_decode(share))) == {page_id}
 
 
 if __name__ == "__main__":

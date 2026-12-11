@@ -47,6 +47,19 @@ Locally, ``blogs/`` keeps meaningful structure for the author. Remotely, all of 
 **Group pages are never built**, and nothing at the root of the prefix is published: no ``index.html``, no sitemap, no RSS, no ``robots.txt``. Every page carries ``noindex,nofollow`` and ``no-referrer``. The test suite checks all of this on every run (``TestUnlistedInvariant`` in ``tests/test_builder.py`` and ``TestPublishedKeysAreUnguessable`` in ``tests/test_publisher.py``).
 
 
+Raw Markdown and the AI Reader
+------------------------------------------------------------------------------
+Each page directory also holds ``index.md``, a verbatim copy of the source ``README.md``, and each page carries an "AI 伴读" link. Neither widens what a link reveals:
+
+- ``index.md`` sits under the same unguessable ``blog_id`` as ``index.html`` and holds the same text. A blog's markdown links to no other post; a subgroup's lists exactly the posts its page already lists.
+- The AI reader link carries its prompt in the URL fragment, which browsers never send to a server, and the page sends no ``Referer``. A blog's prompt names only that post's ``index.md``; a subgroup's names only the posts of that series.
+- Only the file named ``index.md`` is published. Any other ``.md`` next to a post, such as a ``_plan.md`` planning note, stays local.
+
+Prompts point at the markdown, not the HTML: a chatbot reads plain text more reliably and more cheaply. The tests check all three points on every run.
+
+**The** ``url`` **line.** Each source ``README.md`` carries its own public link in the front matter, so the page's address shows when the file is opened in an editor or found by a desktop file search; no separate index or search app is needed. A stored copy can go stale, so no person writes it: every build rewrites it from ``blog_id`` and the current domain and prefix, right below ``blog_id``, and nothing reads it back. It also reaches the published ``index.md``, which is harmless: it is the link of that same page.
+
+
 The ``blog_id``
 ------------------------------------------------------------------------------
 A ``blog_id`` is the permanent identity of a post or a subgroup. It is decoupled from the title, the path and the content: renaming, moving or rewriting a post never changes it. Once assigned it never changes, and a retired ``blog_id`` is never given to another post, because readers may still hold the old link and would silently get different content.

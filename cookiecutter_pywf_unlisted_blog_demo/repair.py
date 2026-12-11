@@ -1,27 +1,33 @@
 # -*- coding: utf-8 -*-
 
 """
-Batch repair pipeline for the ``blog_id`` and ``本文链接`` fields of blogs.
+Batch repair pipeline for the ``blog_id`` field of blogs.
 
 Built on the three-level model (Group / SubGroup / Blog) and the parser / emitter.
-Scope: the SubGroup and Blog levels (both have ``blog_id`` and ``本文链接``).
-The Group level is skipped (it has no metadata).
+
+Scope: the SubGroup and Blog levels (both have a ``blog_id``). The Group level
+is skipped (it has no metadata).
 
 Design contract (see ``docs/source/04-Design/index.rst``):
 
 - Once a ``blog_id`` is VALID it is **never touched** (it is permanent for life).
   Only MISSING / INVALID ids get a new ID.
+
   **Why:** the blog_id is part of a public URL. Once a search engine has indexed
   it or a reader has bookmarked it, changing the ID turns every old link into a
   404. A VALID ID is therefore a committed contract.
+
 - A duplicate ``blog_id`` **fails fast** with :class:`DuplicateBlogIdError`.
+
   **Why:** two posts sharing one ID means their public URLs collide, and the one
   uploaded later overwrites the earlier one. That is data corruption, so the run
   must stop before any write.
-- ``本文链接`` is always derived from
-  ``build_blog_url(final_blog_id, domain, prefix)`` and updated whenever it differs
-  from the current value.
-- Write-back goes through the emitter: the head section is normalized, the body
+
+- Only ``blog_id`` is repaired. The ``url`` line is the build's job
+  (:func:`~.url_field.sync_url_field`): a document without a VALID
+  ``blog_id`` has no link yet.
+
+- Write-back goes through the emitter: the front matter is normalized, the body
   is preserved byte for byte.
 """
 
@@ -36,13 +42,12 @@ from .emitter import emit_subgroup
 from .logger import logger
 from .models import DocField
 from .models import FieldStatusEnum
-from .models import Link
+from .parser import frontmatter_error
 from .parser import parse_blog
 from .parser import parse_subgroup
 from .paths import path_enum
 from .scanner import is_valid_blog_dir
 from .scanner import is_valid_group_dir
-from .utils import build_blog_url
 from .utils import new_blog_id
 
 # Why 10,000: a 57-character charset at 16 positions gives ≈ 2.4×10^28 combinations.
@@ -79,8 +84,7 @@ class DocUpdate:
     # fmt: off
     path: Path
     level: DocLevelEnum
-    blog_id: FieldChange | None
-    link: FieldChange | None
+    blog_id: FieldChange
     # fmt: on
 
 
@@ -92,13 +96,11 @@ class RepairReport:
     real_run: bool
     in_scope: int
     to_update: list[DocUpdate]
+    unreadable: list[Path] = dataclasses.field(default_factory=list)  #: Skipped: front matter is not valid YAML.
     # fmt: on
 
     def blog_id_generated_count(self) -> int:
         return sum(1 for u in self.to_update if u.blog_id is not None)
-
-    def link_updated_count(self) -> int:
-        return sum(1 for u in self.to_update if u.link is not None)
 
 
 class DuplicateBlogIdError(ValueError):
@@ -118,7 +120,6 @@ class _ParsedDoc:
     path: Path
     level: DocLevelEnum
     blog_id_field: DocField[str]
-    link_field: DocField[Link]
     content: str  # original file content, re-parsed and emitted on write-back
     # fmt: on
 
@@ -145,7 +146,6 @@ def _scan_docs(dir_blogs: Path) -> list[_ParsedDoc]:
                         path=sg_readme,
                         level=DocLevelEnum.subgroup,
                         blog_id_field=doc.metadata.blog_id,
-                        link_field=doc.prop.link,
                         content=content,
                     )
                 )
@@ -163,7 +163,6 @@ def _scan_docs(dir_blogs: Path) -> list[_ParsedDoc]:
                             path=blog_readme,
                             level=DocLevelEnum.blog,
                             blog_id_field=doc.metadata.blog_id,
-                            link_field=doc.prop.link,
                             content=content,
                         )
                     )
@@ -195,15 +194,6 @@ def _make_valid_field(value):
     return DocField(status=FieldStatusEnum.VALID, raw=str(value), value=value)
 
 
-def _make_valid_link_field(url: str) -> DocField[Link]:
-    link = Link(title=url, url=url)
-    return DocField(
-        status=FieldStatusEnum.VALID,
-        raw=f"[{url}]({url})",
-        value=link,
-    )
-
-
 _LEVEL_PARSE_EMIT = {
     DocLevelEnum.subgroup: (parse_subgroup, emit_subgroup),
     DocLevelEnum.blog: (parse_blog, emit_blog),
@@ -215,18 +205,14 @@ def _write_back_doc(
     content: str,
     level: DocLevelEnum,
     new_blog_id: str,
-    new_link_url: str,
 ) -> None:
-    """Re-parse, replace blog_id/link, and emit back to disk (for both SubGroup and Blog)."""
+    """Re-parse, replace blog_id, and emit back to disk (for both SubGroup and Blog)."""
     parse_fn, emit_fn = _LEVEL_PARSE_EMIT[level]
     doc = parse_fn(content)
     new_metadata = doc.metadata.model_copy(
         update={"blog_id": _make_valid_field(new_blog_id)}
     )
-    new_prop = doc.prop.model_copy(
-        update={"link": _make_valid_link_field(new_link_url)}
-    )
-    new_doc = doc.model_copy(update={"metadata": new_metadata, "prop": new_prop})
+    new_doc = doc.model_copy(update={"metadata": new_metadata})
     path.write_text(emit_fn(new_doc), encoding="utf-8")
 
 
@@ -236,24 +222,17 @@ def _write_back_doc(
 
 
 def repair_blog_ids(
-    domain: str,
-    prefix: str,
     dir_blogs: Path | None = None,
-    with_index_html: bool = True,
     real_run: bool = False,
     verbose: bool = False,
 ) -> RepairReport:
     """
-    Scan every SubGroup and Blog README.md under ``dir_blogs`` and repair
-    ``blog_id`` and ``link``.
+    Scan every SubGroup and Blog README.md under ``dir_blogs`` and give each
+    MISSING or INVALID ``blog_id`` a new unique one.
 
-    Five stages: scan + parse -> duplicate check -> batch generate -> compute
-    diff -> write back.
+    Four stages: scan + parse -> duplicate check -> batch generate -> write back.
 
-    :param domain: public domain.
-    :param prefix: URL prefix.
     :param dir_blogs: root directory to scan, defaults to :attr:`PathEnum.dir_blogs`.
-    :param with_index_html: same as the ``build_blog_url`` parameter, default True.
     :param real_run: default False means dry-run; only True writes files.
     :param verbose: default False is silent; True prints progress per file.
 
@@ -261,27 +240,18 @@ def repair_blog_ids(
     :raises FileNotFoundError: if ``dir_blogs`` does not exist.
     """
     with logger.disabled(disable=not verbose):
-        return _repair_impl(
-            domain=domain,
-            prefix=prefix,
-            dir_blogs=dir_blogs,
-            with_index_html=with_index_html,
-            real_run=real_run,
-        )
+        return _repair_impl(dir_blogs=dir_blogs, real_run=real_run)
 
 
 def _repair_impl(
-    domain: str,
-    prefix: str,
     dir_blogs: Path | None,
-    with_index_html: bool,
     real_run: bool,
 ) -> RepairReport:
     if dir_blogs is None:
         dir_blogs = path_enum.dir_blogs
 
-    logger.ruler(f"🛠️  Repair blog_id + link (real_run={real_run})")
-    logger.info("Legend:  ✅ no change  ✏️ will update  🆕 new blog_id  🔗 link fixed")
+    logger.ruler(f"🛠️  Repair blog_id (real_run={real_run})")
+    logger.info("Legend:  ✅ no change  ✏️ will update  🆕 new blog_id")
     logger.info(f"📂 scanning {dir_blogs}")
 
     if not dir_blogs.is_dir():
@@ -302,68 +272,30 @@ def _repair_impl(
 
     # === 3. Batch generate new IDs ===
     taken: set[str] = set(by_id.keys())
-    generated_for: dict[Path, str] = {}
-    for pd in parsed:
-        if not pd.blog_id_field.is_valid:
-            new_id = _generate_unique_blog_id(taken)
-            taken.add(new_id)
-            generated_for[pd.path] = new_id
-
-    # === 4. Compute diff ===
     to_update: list[DocUpdate] = []
+    unreadable: list[Path] = []
     for pd in parsed:
         if pd.blog_id_field.is_valid:
-            final_id = pd.blog_id_field.value
-            blog_id_change: FieldChange | None = None
-        else:
-            final_id = generated_for[pd.path]
-            blog_id_change = FieldChange(old=pd.blog_id_field.raw, new=final_id)
-
-        target_link = build_blog_url(
-            blog_id=final_id,
-            domain=domain,
-            prefix=prefix,
-            with_index_html=with_index_html,
-        )
-
-        link_change: FieldChange | None = None
-        current_link_url: str | None = None
-        if pd.link_field.is_valid:
-            current_link_url = pd.link_field.value.url
-        if current_link_url != target_link:
-            old_str = (
-                current_link_url if current_link_url is not None else pd.link_field.raw
-            )
-            link_change = FieldChange(old=old_str, new=target_link)
-
-        if blog_id_change or link_change:
-            to_update.append(
-                DocUpdate(
-                    path=pd.path,
-                    level=pd.level,
-                    blog_id=blog_id_change,
-                    link=link_change,
-                )
-            )
-            tags = []
-            if blog_id_change:
-                tags.append(
-                    f"🆕 blog_id={blog_id_change.old!r}->{blog_id_change.new!r}"
-                )
-            if link_change:
-                tags.append("🔗 link")
-            logger.info(f"  ✏️  {pd.path}  ({', '.join(tags)})")
-        else:
             logger.info(f"  ✅ {pd.path}")
+            continue
+        error = frontmatter_error(pd.content)
+        if error is not None:
+            # Rewriting would drop every field the author typed: fix it by hand.
+            unreadable.append(pd.path)
+            logger.info(f"  ⚠️  {pd.path}: {error}; fix it by hand, skipped")
+            continue
+        new_id = _generate_unique_blog_id(taken)
+        taken.add(new_id)
+        change = FieldChange(old=pd.blog_id_field.raw, new=new_id)
+        to_update.append(DocUpdate(path=pd.path, level=pd.level, blog_id=change))
+        logger.info(f"  ✏️  {pd.path}  (🆕 blog_id={change.old!r}->{change.new!r})")
 
-    # === 5. Write back (real run only) ===
+    # === 4. Write back (real run only) ===
     if real_run:
         path_to_parsed = {pd.path: pd for pd in parsed}
         for upd in to_update:
             pd = path_to_parsed[upd.path]
-            final_id = upd.blog_id.new if upd.blog_id else pd.blog_id_field.value
-            final_link = upd.link.new if upd.link else pd.link_field.value.url
-            _write_back_doc(pd.path, pd.content, pd.level, final_id, final_link)
+            _write_back_doc(pd.path, pd.content, pd.level, upd.blog_id.new)
         logger.info(f"💾 wrote {len(to_update)} files")
     else:
         logger.info(f"📝 dry-run: would update {len(to_update)} files")
@@ -372,4 +304,5 @@ def _repair_impl(
         real_run=real_run,
         in_scope=len(parsed),
         to_update=to_update,
+        unreadable=unreadable,
     )

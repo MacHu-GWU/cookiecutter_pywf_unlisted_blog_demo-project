@@ -1,5 +1,5 @@
 ---
-description: "How renderer.py turns a README.md into a self-contained HTML page: Python-Markdown with two custom preprocessors, Pygments, client-side mermaid, the H2-only table of contents, inlined static files, and why MyST was not used. Read before changing how a page renders, adding a markdown feature, or swapping the markdown engine."
+description: "How renderer.py turns a README.md into a self-contained HTML page: Python-Markdown with two custom preprocessors, Pygments, client-side mermaid, the H2-only table of contents, the generated page header injected after the H1, inlined static files, and why MyST was not used. Read before changing how a page renders, adding a markdown feature, or swapping the markdown engine."
 ---
 
 # Renderer
@@ -8,20 +8,33 @@ description: "How renderer.py turns a README.md into a self-contained HTML page:
 
 ## 1. Pipeline
 
-`renderer.render_markdown_to_html(content, title=None)`:
+`renderer.render_markdown_to_html(content, title=None, header_html="", head_html="")`:
 
-1. `strip_frontmatter` removes the leading `---` block.
-2. `_insert_toc_marker` puts `[TOC]` after the H1 and its metadata blockquote, so the table of contents sits below the metadata.
+1. `strip_frontmatter` removes the leading `---` block. The front matter never reaches the HTML directly; its values come back through `header_html`.
+2. `_insert_toc_marker` puts `[TOC]` after the H1, or after a blockquote that directly follows the H1 (a leftover of the old metadata blockquote, which no longer exists; a post that opens with a quote gets the TOC below it).
 3. Python-Markdown runs with `tables`, `toc` (`toc_depth "2-2"`: H2 only, title `目录`, `slugify_unicode`), and two preprocessors:
    - `_MermaidPreprocessor` (priority 27) stashes ```` ```mermaid ```` blocks as escaped `<pre class="mermaid">`.
    - `_FencedCodePreprocessor` (priority 26, before the built-in `fenced_code` at 25) highlights other fenced blocks with Pygments (`linenos="table"`, class `codehilite`) under a header bar with the language and a Copy button.
-4. The page shell inlines `static/blog.css`, the Pygments `default` style and `static/copy.js`, loads mermaid 11 from `_MERMAID_CDN`, and adds the robots and referrer meta tags (`02-core-invariants.md`).
+4. `header_html` is spliced in right after the first `</h1>` of the converted body (at the top if there is no H1). The TOC therefore sits below the header.
+5. The page shell inlines `static/blog.css`, the Pygments `default` style and `static/copy.js`, appends `head_html` inside `<head>`, loads mermaid 11 from `_MERMAID_CDN`, and adds the robots and referrer meta tags (`02-core-invariants.md`).
+
+---
+
+## 2. The generated page header
+
+`builder.build_one_blog` passes `page.render_page_header_html(spec)` as `header_html` and `page.render_head_html(spec)` as `head_html`. `builder._make_spec` fills the `PageSpec` in the main process (it is picklable for the worker pool), including `title` from the H1; a front matter field (or H1) that is not VALID becomes `""` and its row is left out.
+
+- `<header class="ub-page-header">` is one card, the page info widget. First a `<ul class="ub-info">` of rows, each `<span class="ub-key">` + `<span class="ub-val">`: 主题 (description), 作者, 发布于, 更新于 (the `PAGE_INFO_LABEL_*` constants; empty values are skipped), the page link (本文链接, or 本系列链接 on a subgroup page), and last the `<li class="ub-ai-reader">` row (badge `AI_READER_BADGE`, label `AI_READER_BLOG_LABEL` or `AI_READER_SUBGROUP_LABEL`, link `AI_READER_LINK_TEXT` opening `spec.ai_reader_url` with `rel="noopener noreferrer"`). Then the chip bar: `ID <blog_id>`, `Copy link`, `Copy raw link`, `Copy share text` as `ub-copy` buttons with `data-copy` (handled by `static/copy.js`), and `raw ↗`, a relative link to `index.md`.
+- `Copy share text` carries `render_share_text(spec)`: `# <title>`, a blank line, then `- <label>: <value>` for the text rows and the page link; no AI reader row (by the user's choice: the recipient finds it on the page). The info rows and the share text come from the same `_text_rows`, so they cannot drift. It names only the page itself; `test_share_text_names_only_its_own_page` guards that.
+- Button labels are English; the row labels and AI reader text follow the content language and live in `constants.py`.
+- `<head>`: `<link rel="alternate" type="text/markdown" href="index.md">` and `<meta name="description">`.
+- Styles for `ub-*` classes are in `static/blog.css`. None of this is ever written back to a README; the parser rejects a hand-written AI reader link.
 
 The output is one self-contained file. Images are not rewritten: relative paths work because `builder` copies assets next to `index.html`.
 
 ---
 
-## 2. Known limitations
+## 3. Known limitations
 
 - Python-Markdown is not CommonMark: a nested list item needs 4 spaces of indentation. The user docs say so (`docs/source/02-Writing-A-Blog/index.rst`).
 - The fenced-code regexes match only blocks that start at column 0.
@@ -29,6 +42,6 @@ The output is one self-contained file. Images are not rewritten: relative paths 
 
 ---
 
-## 3. Why not MyST
+## 4. Why not MyST
 
 Decided with the user when this repo was created. MyST's strength is cross-document structure (toctree, `{ref}`, directives), which is exactly what this library must not produce; a Sphinx build also emits genindex, search and prev/next navigation that would each need suppressing and testing. Rendering single pages through myst-docutils gives docutils-style HTML and would need a custom writer to reach the current layout. If the engine is ever replaced for CommonMark compliance, the candidate is markdown-it-py, keeping the two preprocessor behaviors and the invariant tests.

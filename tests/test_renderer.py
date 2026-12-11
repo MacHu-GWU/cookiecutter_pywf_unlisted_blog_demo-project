@@ -188,6 +188,45 @@ def test_render_internal_link_resolves_to_heading_id():
     assert re.search(r'<h2[^>]*id="章节二"', html)
 
 
+# ---------- header_html / head_html ----------
+
+
+def test_render_header_html_after_first_h1():
+    """The generated page header goes right after the first ``</h1>``, before the TOC."""
+    header = '<header class="ub-page-header">HEADER</header>\n'
+    md = "# Title\n\nIntro.\n\n## Section\n\nBody.\n\n# Second H1\n"
+    html = render_markdown_to_html(md, header_html=header)
+    assert html.count("HEADER") == 1
+    first_h1_end = html.find("</h1>")
+    assert html.find("</h1>\n" + header) == first_h1_end
+    assert html.find("HEADER") < html.find("Intro.") < html.find("Second H1")
+    assert html.find("HEADER") < html.find('<div class="toc">')
+
+
+def test_render_header_html_without_h1():
+    """Without an H1 the header goes at the top of the body."""
+    header = "<header>HEADER</header>\n"
+    html = render_markdown_to_html("Just a paragraph.\n", header_html=header)
+    body = html.split("<body>\n", 1)[1]
+    assert body.startswith(header)
+
+
+def test_render_without_header_html():
+    html = render_markdown_to_html("# Title\n\nx\n")
+    # The CSS names the class, but no header element is emitted.
+    assert "<header" not in html
+
+
+def test_render_head_html_in_head():
+    tag = '<link rel="alternate" type="text/markdown" href="index.md">\n'
+    html = render_markdown_to_html("# Title\n\nx\n", head_html=tag)
+    head, body = html.split("</head>", 1)
+    assert tag in head
+    assert "text/markdown" not in body
+    # After the title, before the style block.
+    assert head.find("<title>") < head.find(tag) < head.find("<style>")
+
+
 # ---------- 集成: 渲染样例博客并写出 HTML 供人工目检 ----------
 
 
@@ -227,14 +266,15 @@ def test_render_sample_blog_writes_output_html():
     assert re.search(r"<h3[^>]*>", html)
     assert re.search(r"<h4[^>]*>", html)
 
-    # TOC 必须放在 H1 + metadata blockquote 之后, 第一个 H2 之前.
+    # The TOC sits right after the H1: before the opening quote of the body
+    # and before the first H2.
     pos_h1 = html.find("<h1")
-    pos_meta_bq_end = html.find("</blockquote>")
     pos_toc = html.find('<div class="toc">')
+    pos_first_bq = html.find("<blockquote>")
     pos_first_h2 = html.find("<h2")
-    assert -1 < pos_h1 < pos_meta_bq_end < pos_toc < pos_first_h2, (
-        f"TOC position wrong: h1={pos_h1}, blockquote_end={pos_meta_bq_end}, "
-        f"toc={pos_toc}, first_h2={pos_first_h2}"
+    assert -1 < pos_h1 < pos_toc < pos_first_bq < pos_first_h2, (
+        f"TOC position wrong: h1={pos_h1}, toc={pos_toc}, "
+        f"first_blockquote={pos_first_bq}, first_h2={pos_first_h2}"
     )
 
     # 代码块: Python + Bash 都被 codehilite 处理 (各自一个 .code-block 外壳)

@@ -9,6 +9,7 @@ Entry point: `ubdemo = "cookiecutter_pywf_unlisted_blog_demo.cli:main"`, a pytho
 - **Dry-run by default:** every command that changes files or R2 does nothing unless given `--real-run`.
 - **Output:** single values print one line. Batch commands print a JSON report on stdout (`--print-json`, default `True`) and progress logs on stderr (`--verbose`, default `False`), so `ubdemo build 2>/dev/null | jq` works.
 - **Config:** `--domain`, `--prefix`, `--bucket` override `Config.load()`, which reads `UBDEMO_R2_DOMAIN_NAME`, `UBDEMO_R2_PREFIX_NAME`, `UBDEMO_R2_BUCKET_NAME`. The R2 credentials come only from `UBDEMO_R2_ACCESS_KEY`, `UBDEMO_R2_SECRET_KEY`, `UBDEMO_R2_ENDPOINT`; there are no credential flags. In this repo the variables are set by `mise.toml`, so run through `mise run` or `mise exec --`. A missing value exits `1` and names the variable. The `--dir-blogs` and `--dir-built` defaults are `<repo>/blogs` and `<repo>/tmp/blogs`.
+- **Links are computed:** `update-subgroup`, `generate-index`, `build`, and `build-blog-url` need domain and prefix (flag or env); `init`, `repair-blog-ids`, `migrate-metadata`, `check`, `list`, `log` do not.
 - **Exit codes:** `0` success; `1` an error (printed as `{"error": ..., "message": ...}` JSON) or a failed `check`; `2` a duplicate `blog_id` (`repair-blog-ids`) or missing build artifacts (`delete-orphans`).
 
 ## Command tree
@@ -19,7 +20,7 @@ ubdemo
 ├── check     groups | subgroups | blogs
 ├── init      group | subgroup | blog
 ├── new-blog-id        is-valid-blog-id     build-blog-url      log
-├── repair-blog-ids    update-subgroup      generate-index
+├── repair-blog-ids    update-subgroup      generate-index      migrate-metadata
 ├── build
 └── publish            delete-orphans       (contact Cloudflare R2)
 ```
@@ -43,7 +44,7 @@ sample-group | 示例分组
 
 ## `check groups | subgroups | blogs`
 
-Validate every README at that level. Prints each failing path with its problems (such as `prop.topic: MISSING`), then a summary; exits `1` if any fail.
+Validate every README at that level. Prints each failing path with its problems (such as `metadata.description: INVALID — empty description`, or `prop.body: INVALID — hand-written AI reader link in the body; the build adds it, remove it`), then a summary; exits `1` if any fail.
 
 | Flag | Type | Default |
 | :--- | :--- | :--- |
@@ -56,17 +57,16 @@ All 1 blog(s) passed.
 
 ## `init group | subgroup | blog PATH`
 
-Create `PATH/README.md`, with the folder name as H1. `PATH` is absolute, repo-relative (`blogs/...`), or relative to `blogs/`, and must be at depth 1 (group), 2 (subgroup), or 3 (blog) under the repo `blogs/` with valid folder names (blog folders start with a digit). Subgroup and blog get a new `blog_id`, `本文链接`, and today's date. Exits `1` if the README exists.
+Create `PATH/README.md`, with the folder name as H1. `PATH` is absolute, repo-relative (`blogs/...`), or relative to `blogs/`, and must be at depth 1 (group), 2 (subgroup), or 3 (blog) under the repo `blogs/` with valid folder names (blog folders start with a digit). Subgroup and blog get a YAML front matter: a new `blog_id`, `description`, `author` (blog only), and today as `created_at` and `updated_at`. Without `--description` it is written as `description: ""`, which `check` reports until filled in. No domain or prefix needed. Exits `1` if the README exists.
 
 | Arg / flag | Applies to | Type | Default |
 | :--- | :--- | :--- | :--- |
 | `PATH` | all | str, positional | required |
-| `--domain` | subgroup, blog | str | `$UBDEMO_R2_DOMAIN_NAME` |
-| `--prefix` | subgroup, blog | str | `$UBDEMO_R2_PREFIX_NAME` |
+| `--description` | subgroup, blog | str | `""` |
 | `--author` | blog | str | `UbdemoAuthor` |
 
 ```console
-$ ubdemo init blog sample-group/sample-subgroup/02-next-post --author=Alice
+$ ubdemo init blog sample-group/sample-subgroup/02-next-post --author=Alice --description="What this post covers."
 Created: /path/to/repo/blogs/sample-group/sample-subgroup/02-next-post/README.md
 ```
 
@@ -99,7 +99,7 @@ False
 
 ## `build-blog-url BLOG_ID`
 
-Print the public URL.
+Print the public URL of a page. The README's `url` line holds the same value once the page has been built; before that, this is how to get it.
 
 | Arg / flag | Type | Default |
 | :--- | :--- | :--- |
@@ -115,7 +115,7 @@ https://ubdemo-blogs.example.com/ubdemo-prefix/blogs/xY8kP2mNqR4tWvZ7/index.html
 
 ## `log PATH`
 
-Parse one blog `.md` and print a JSON object with `status`, `raw`, `value`, `error` for `blog_id`, `h1`, `topic`, `author`, `update_at`, `link`. Exits `1` if the file cannot be read.
+Parse one blog `.md` and print a JSON object with `status`, `raw`, `value`, `error` for `blog_id`, `description`, `author`, `created_at`, `updated_at`, `h1`, plus `body` (`status`, `error` only). Exits `1` if the file cannot be read.
 
 | Arg | Type | Default |
 | :--- | :--- | :--- |
@@ -127,19 +127,16 @@ $ ubdemo log blogs/sample-group/sample-subgroup/01-markdown-rendering-showcase/R
 
 ## `repair-blog-ids`
 
-Give every subgroup and blog without a VALID `blog_id` a new one, and rewrite `本文链接` to match. VALID IDs are never changed. A duplicate VALID ID aborts with exit `2` before any write.
+Give every subgroup and blog without a VALID `blog_id` a new one. VALID IDs are never changed; nothing else is touched (no links to fix). A README whose front matter is not valid YAML is skipped and listed in `unreadable`. A duplicate VALID ID aborts with exit `2` before any write.
 
 | Flag | Type | Default |
 | :--- | :--- | :--- |
-| `--domain` | str | `$UBDEMO_R2_DOMAIN_NAME` |
-| `--prefix` | str | `$UBDEMO_R2_PREFIX_NAME` |
 | `--dir-blogs` | str | `None` |
-| `--with-index-html` | bool | `True` |
 | `--real-run` | bool | `False` |
 | `--verbose` | bool | `False` |
 | `--print-json` | bool | `True` |
 
-JSON: `{"real_run", "to_update": [{"path", "level", "blog_id": {"old","new"} | null, "link": {"old","new"} | null}], "summary": {"in_scope", "blog_id_generated", "link_updated", "unchanged"}}`.
+JSON: `{"real_run", "to_update": [{"path", "level", "blog_id": {"old","new"}}], "summary": {"in_scope", "blog_id_generated", "unreadable", "unchanged"}}`.
 
 ```console
 $ ubdemo repair-blog-ids                 # dry-run, shows what would change
@@ -148,17 +145,19 @@ $ ubdemo repair-blog-ids --real-run
 
 ## `update-subgroup`
 
-Regenerate the `## 文章目录` section of subgroup READMEs from their blogs (blogs missing a VALID H1 or link are left out).
+Regenerate the `## 文章目录` section of subgroup READMEs from their blogs, each link built from the blog's `blog_id` plus domain and prefix. Blogs missing a VALID `blog_id` or H1 are left out. A subgroup whose front matter is not valid YAML is skipped and listed in `unreadable`.
 
 | Flag | Type | Default |
 | :--- | :--- | :--- |
+| `--domain` | str | `$UBDEMO_R2_DOMAIN_NAME` |
+| `--prefix` | str | `$UBDEMO_R2_PREFIX_NAME` |
 | `--dir-blogs` | str | `None` |
 | `--subgroups` | str (comma-separated `<group>/<subgroup>`) or list | `None` (all) |
 | `--real-run` | bool | `False` |
 | `--verbose` | bool | `False` |
 | `--print-json` | bool | `True` |
 
-Names that match nothing are printed to stderr and listed in `unmatched`. JSON: `{"real_run", "updated", "unchanged", "unmatched", "items": [{"path", "blog_count", "changed"}]}`.
+Names that match nothing are printed to stderr and listed in `unmatched`. JSON: `{"real_run", "updated", "unchanged", "unmatched", "unreadable", "items": [{"path", "blog_count", "changed"}]}`.
 
 ```console
 $ ubdemo update-subgroup --subgroups=sample-group/sample-subgroup --real-run
@@ -166,10 +165,12 @@ $ ubdemo update-subgroup --subgroups=sample-group/sample-subgroup --real-run
 
 ## `generate-index`
 
-Write a local markdown index, one line per blog with a VALID H1 and link: `- [title](url) | topic: ...`. Never published.
+Write a local markdown index, one line per blog with a VALID H1 and `blog_id`: `- [title](url) | description: ...` (`N/A` when not VALID). Never published.
 
 | Flag | Type | Default |
 | :--- | :--- | :--- |
+| `--domain` | str | `$UBDEMO_R2_DOMAIN_NAME` |
+| `--prefix` | str | `$UBDEMO_R2_PREFIX_NAME` |
 | `--dir-blogs` | str | `None` |
 | `--out` | str | `""` (writes `<repo>/tmp/blog-index.md`); `-` prints to stdout |
 
@@ -177,12 +178,32 @@ Write a local markdown index, one line per blog with a VALID H1 and link: `- [ti
 $ ubdemo generate-index --out=-
 ```
 
-## `build`
+## `migrate-metadata`
 
-Render every subgroup and blog with a VALID `blog_id` to `<repo>/tmp/blogs/<blog_id>/index.html`, plus copied assets. A real run deletes `tmp/blogs/` first. A duplicate ID, or an invalid one with `--skip-invalid=False`, exits `1`. Source and output dirs are not configurable here (use the Python API).
+One-time conversion of old-format READMEs: the blockquote under the H1 (`> - **主题**`, `> - **作者**`, `> - **更新时间**`, `> - **本文链接**`) moves into the front matter as `description`, `author`, `created_at` + `updated_at`; 本文链接 is dropped, and so is a subgroup's old hand-written AI reading line above `## 文章目录`. Files already in the new format are left alone, so it is safe to rerun.
 
 | Flag | Type | Default |
 | :--- | :--- | :--- |
+| `--dir-blogs` | str | `None` |
+| `--real-run` | bool | `False` |
+| `--verbose` | bool | `False` |
+| `--print-json` | bool | `True` |
+
+JSON: `{"real_run", "scanned", "migrated": [{"path", "level"}]}`.
+
+```console
+$ ubdemo migrate-metadata --verbose      # dry-run: list READMEs still in the old format
+$ ubdemo migrate-metadata --real-run
+```
+
+## `build`
+
+Render every subgroup and blog with a VALID `blog_id` to `<repo>/tmp/blogs/<blog_id>/`: `index.html` (with the generated page header and AI reader link after the H1), `index.md` (verbatim copy of the README), plus copied assets. `_plan.md` and other `.md` files are never copied. A real run deletes `tmp/blogs/` first. A duplicate ID, or an invalid one with `--skip-invalid=False`, exits `1`. Source and output dirs are not configurable here (use the Python API).
+
+| Flag | Type | Default |
+| :--- | :--- | :--- |
+| `--domain` | str | `$UBDEMO_R2_DOMAIN_NAME` |
+| `--prefix` | str | `$UBDEMO_R2_PREFIX_NAME` |
 | `--skip-invalid` | bool | `True` |
 | `--workers` | int | `None` (`os.cpu_count()`; `1` is serial) |
 | `--real-run` | bool | `False` |
@@ -197,7 +218,7 @@ $ ubdemo build --real-run --workers=1
 
 ## `publish`
 
-Sync `tmp/blogs/` to `s3://<bucket>/<prefix>/` on R2. Upload only, never deletes; objects whose ETag equals the local MD5 are skipped. **Contacts R2 even in dry-run** (it lists remote objects), so it needs real credentials. Missing config exits `1` and names the variables.
+Sync `tmp/blogs/` to `s3://<bucket>/<prefix>/` on R2: every `<blog_id>/` file with an allowed suffix, plus `index.md` (`text/markdown; charset=utf-8`). Upload only, never deletes; objects whose ETag equals the local MD5 are skipped. **Contacts R2 even in dry-run** (it lists remote objects), so it needs real credentials. Missing config exits `1` and names the variables.
 
 | Arg / flag | Type | Default |
 | :--- | :--- | :--- |
@@ -228,9 +249,10 @@ $ mise exec -- ubdemo delete-orphans
 ## Typical pipeline
 
 ```console
+$ ubdemo migrate-metadata --real-run       # once, only if old-format READMEs remain
 $ ubdemo repair-blog-ids --real-run
-$ ubdemo update-subgroup --real-run
-$ ubdemo build --real-run
+$ mise exec -- ubdemo update-subgroup --real-run
+$ mise exec -- ubdemo build --real-run
 $ ubdemo publish <keys...> --real-run
 $ ubdemo delete-orphans <keys...>            # review the orphans, then add --real-run
 ```

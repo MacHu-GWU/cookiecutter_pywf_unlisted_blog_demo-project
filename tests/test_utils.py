@@ -8,12 +8,13 @@
 ``tests/test_blog_md.py``.
 """
 
-from cookiecutter_pywf_unlisted_blog_demo.constants import BLOG_ID_CHARSET
-from cookiecutter_pywf_unlisted_blog_demo.constants import BLOG_ID_LENGTH
-
 from cookiecutter_pywf_unlisted_blog_demo.utils import build_blog_url
+from cookiecutter_pywf_unlisted_blog_demo.utils import build_blog_md_url
 from cookiecutter_pywf_unlisted_blog_demo.utils import is_valid_blog_id
 from cookiecutter_pywf_unlisted_blog_demo.utils import new_blog_id
+
+from cookiecutter_pywf_unlisted_blog_demo.constants import BLOG_ID_CHARSET
+from cookiecutter_pywf_unlisted_blog_demo.constants import BLOG_ID_LENGTH
 
 
 def test_charset():
@@ -50,6 +51,25 @@ def test_build_blog_url():
     )
     assert build_blog_url(blog_id, "/" + domain + "/", "/" + prefix + "/") == (
         "https://ubdemo-blogs.example.com/blogs/xY8kP2mNqR4tWvZ7/index.html"
+    )
+
+
+def test_build_blog_md_url():
+    """The raw markdown sits next to ``index.html`` as ``index.md``."""
+    blog_id = "xY8kP2mNqR4tWvZ7"
+    domain = "ubdemo-blogs.example.com"
+    expected = (
+        "https://ubdemo-blogs.example.com/ubdemo-prefix/blogs/xY8kP2mNqR4tWvZ7/index.md"
+    )
+    assert build_blog_md_url(blog_id, domain, "ubdemo-prefix/blogs") == expected
+    assert (
+        build_blog_md_url(blog_id, "/" + domain + "/", "/ubdemo-prefix/blogs/")
+        == expected
+    )
+    # Same directory as the page.
+    assert (
+        build_blog_md_url(blog_id, domain, "blogs").rsplit("/", 1)[0]
+        == (build_blog_url(blog_id, domain, "blogs").rsplit("/", 1)[0])
     )
 
 

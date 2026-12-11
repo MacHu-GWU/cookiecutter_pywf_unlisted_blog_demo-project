@@ -13,6 +13,7 @@ allowed-tools:
   - Bash(.venv/bin/ubdemo list *)
   - Bash(.venv/bin/ubdemo log *)
   - Bash(.venv/bin/ubdemo check *)
+  - Bash(.venv/bin/ubdemo init *)
   - Bash(mise run ubdemo-check-*)
   - Bash(mise run ubdemo-repair-blog-ids*)
   - Bash(mise run ubdemo-update-subgroup*)
@@ -44,7 +45,7 @@ allowed-tools:
 写之前把这四样读进来：
 
 1. **`_plan.md` 的 H2 #1**：读者水位、系列类型、排序判据。
-2. **`_plan.md` 里这一篇的 H3**：核心观点、主题、讲述顺序。
+2. **`_plan.md` 里这一篇的 H3**：核心观点、description、讲述顺序。
 3. **`_plan.md` 的 H2 #4**：术语表和刻意偏离。术语照表用，不要自己起名。
 4. **相邻已写的一到两篇**：保持格式同构和衔接。递进型系列必读上一篇的结尾，那是你要接的棒。
 
@@ -54,10 +55,18 @@ allowed-tools:
 
 落到 `blogs/<group>/<subgroup>/<NN>-<slug>/README.md`。序号和 slug 用 `_plan.md` 总览表里定好的，不要临时另起。新博文直接写进 `blogs/`。
 
+新篇推荐先用 init 生成文件头，`description` 直接抄 `_plan.md` 里这一篇那句：
+
+```bash
+.venv/bin/ubdemo init blog blogs/<group>/<subgroup>/<NN>-<slug> --description="<_plan.md 里的 description>"
+```
+
 照 reference 做，这里只重申最容易漏的：
 
-- frontmatter 留空 `blog_id:`，本文链接写 `[LINK_PLACE_HOLDER](LINK_PLACE_HOLDER)`，作者默认 `UbdemoAuthor`，更新时间填今天。
-- 属性区的「主题」抄 `_plan.md` 里那句，改动了就回写规划文件。
+- front matter 按 `blog_id`、`description`、`author`、`created_at`、`updated_at` 的顺序写。init 会生成 `blog_id`、两个日期填今天、`author` 默认 `UbdemoAuthor`；手写时 `blog_id:` 留空。
+- `description` 抄 `_plan.md` 里那句，改动了就回写规划文件。
+- **重写已有的一篇**：正文改了就把 `updated_at` 改成今天，`created_at` 和 `blog_id` 不动。
+- H1 下面直接是正文。不要手写作者、日期、本文链接、AI 伴读链接，页面头部和 AI 伴读由构建生成。
 - 承上启下只有递进型系列才做，罗列型不要硬加。判据见 [09-series-revision.md](../ubdemo-blog-standard/references/09-series-revision.md) 1.1。
 - 默认不手写跨篇链接（建议，不是硬规则），见 [04-writing-style.md](../ubdemo-blog-standard/references/04-writing-style.md) 第 6 节。
 
@@ -72,7 +81,7 @@ allowed-tools:
 mise run ubdemo-check-mermaid blogs/<group>/<subgroup>/<NN>-<slug>
 ```
 
-除了新文件 `blog_id` 为 MISSING、`本文链接` 为 INVALID（占位符）以外，字段全部 VALID；mermaid 校验退出码必须是 0。然后逐项过 [11-checklist.md](../ubdemo-blog-standard/references/11-checklist.md)，不符合的主动改。
+字段全部 VALID（手写新文件时留空的 `blog_id` 为 MISSING 是唯一例外，repair 后就好）；mermaid 校验退出码必须是 0。然后逐项过 [11-checklist.md](../ubdemo-blog-standard/references/11-checklist.md)，不符合的主动改。
 
 ---
 

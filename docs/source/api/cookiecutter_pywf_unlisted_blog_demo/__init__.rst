@@ -10,6 +10,7 @@ sub packages and modules
 .. toctree::
     :maxdepth: 1
 
+    ai_reader <ai_reader>
     api <api>
     builder <builder>
     config <config>
@@ -18,12 +19,15 @@ sub packages and modules
     emitter <emitter>
     init <init>
     logger <logger>
+    migrate <migrate>
     models <models>
+    page <page>
     parser <parser>
     publisher <publisher>
     renderer <renderer>
     repair <repair>
     scanner <scanner>
     update_subgroup <update_subgroup>
+    url_field <url_field>
     utils <utils>
     

@@ -1,5 +1,5 @@
 ---
-description: "How publisher.py syncs tmp/blogs/ to Cloudflare R2 with boto3: the MD5 and ETag comparison, single-part uploads, the extension allowlist, the delete-orphans guard, credentials, and how the moto tests mock R2. Read before changing publish or delete-orphans, or when a publisher test fails."
+description: "How publisher.py syncs tmp/blogs/ to Cloudflare R2 with boto3: the MD5 and ETag comparison, single-part uploads, the extension allowlist and the index.md exception, the delete-orphans guard, credentials, and how the moto tests mock R2. Read before changing publish or delete-orphans, or when a publisher test fails."
 ---
 
 # Publisher and R2
@@ -11,7 +11,8 @@ description: "How publisher.py syncs tmp/blogs/ to Cloudflare R2 with boto3: the
 - `publisher.publish_all_blogs` lists the remote prefix once, then for each local file compares `hex(MD5(body))` with the remote ETag and uploads only new or changed files. It never deletes.
 - Uploads use `put_object`, which is always single-part, so the ETag equals the MD5. `upload_file` would switch to multipart above 8 MB and break the comparison. `_MAX_OBJECT_BYTES` (5 MB) fails fast on anything larger.
 - Each upload sends `ContentMD5`, so R2 rejects a corrupted body, and a `Content-Type` from `_EXPLICIT_CONTENT_TYPES`, falling back to `mimetypes`.
-- `_iter_local_files` accepts only `dir_built/<blog_id>/<file>` with an extension in `constants.ALLOWED_PUBLIC_FILE_EXTS`. Files at the root and nested directories are ignored. This is part of the key invariant (`02-core-invariants.md`).
+- `_iter_local_files` accepts only `dir_built/<blog_id>/<file>` with an extension in `constants.ALLOWED_PUBLIC_FILE_EXTS`, or named exactly `constants.RAW_MD_FILENAME` (`index.md`). `.md` stays out of the allowlist on purpose, so `_plan.md` or any other note that lands in the output is still never uploaded. Files at the root and nested directories are ignored. This is part of the key invariant (`02-core-invariants.md`).
+- `index.md` goes up as `text/markdown; charset=utf-8` (`_EXPLICIT_CONTENT_TYPES[".md"]`), so a browser or chatbot reads it as text instead of downloading it. Because delete-orphans compares against the same `_iter_local_files` set, an `index.md` is never treated as an orphan while its page exists.
 
 ---
 

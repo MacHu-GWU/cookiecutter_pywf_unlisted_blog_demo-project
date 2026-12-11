@@ -24,7 +24,7 @@ allowed-tools:
 | 你要做的事 | 读 |
 | :--- | :--- |
 | 新建 group / subgroup / 博客目录，起目录名 | [01-repository-layout.md](references/01-repository-layout.md) |
-| 写或改任何一份 README.md 的 frontmatter 与属性区 | [02-document-contract.md](references/02-document-contract.md) |
+| 写或改任何一份 README.md 的 YAML front matter，或想知道构建会往页面上加什么 | [02-document-contract.md](references/02-document-contract.md) |
 | 定标题、调层级 | [03-heading.md](references/03-heading.md) |
 | 写正文 | [04-writing-style.md](references/04-writing-style.md) |
 | 写或改 mermaid 代码块 | [05-mermaid.md](references/05-mermaid.md) |
@@ -50,7 +50,7 @@ allowed-tools:
 | `/ubdemo-revise` | 统稿一整个系列 | `09-series-revision` |
 | `/ubdemo-write-blog` | 写任意一篇博文：先读已有博文、头脑风暴再落稿 | `02` + `03` + `04` |
 | `/ubdemo-init-sg` | 为指定 subgroup 生成 `/ubdemo-sg-<subgroup>` 上下文指针 skill | `08-subgroup-writer` |
-| `/ubdemo-update-index` | 批量修复 `blog_id`、重算所有 `## 文章目录` | `02-document-contract` |
+| `/ubdemo-update-index` | 批量补 `blog_id`、重算所有 `## 文章目录` | `02-document-contract` |
 | `/ubdemo-cloud-maintain` | 构建与发布到 R2：先 dry-run，再由用户自己跑 real-run | `ubdemo-cli` |
 | `/ubdemo-cli` | `ubdemo` CLI 与 `ubdemo-*` mise 任务的用法 | |
 
@@ -60,11 +60,12 @@ allowed-tools:
 
 以下几条不读 reference 也绝不能踩：
 
-1. **已有值的 `blog_id` 永不修改。** 新建博客留空 `blog_id:`，`mise run ubdemo-repair-blog-ids-real-run` 会生成。
-2. **`本文链接` 不手填 URL。** 新文件写 `[LINK_PLACE_HOLDER](LINK_PLACE_HOLDER)`，repair 会按 `blog_id` 改写成真实地址。
-3. **`## 文章目录` 永远是 SubGroup 索引页的最后一个 section，由 `mise run ubdemo-update-subgroup-real-run` 生成，不手改。**
-4. **动过 mermaid 代码块，收工前必须跑 `mise run ubdemo-check-mermaid` 且退出码为 0。**
-5. **H1 只允许逗号和冒号**，不允许破折号、引号、方括号。
+1. **已有值的 `blog_id` 永不修改，`created_at` 也永不修改。** 新建博客留空 `blog_id:`（或用 `ubdemo init` 直接生成），`mise run ubdemo-repair-blog-ids-real-run` 会补上。
+2. **元数据只写在 YAML front matter 里**（`blog_id`、`description`、`author`、`created_at`、`updated_at`），H1 下面直接是正文。改了正文就把 `updated_at` 改成当天。
+3. **页面头部（作者、日期、按钮）、AI 伴读、本页链接都由构建生成，不手写。** 正文里出现手写的 AI 伴读链接，`check` 判为 INVALID。
+4. **`## 文章目录` 永远是 SubGroup 索引页的最后一个 section，由 `mise run ubdemo-update-subgroup-real-run` 生成，不手改。**
+5. **动过 mermaid 代码块，收工前必须跑 `mise run ubdemo-check-mermaid` 且退出码为 0。**
+6. **H1 只允许逗号和冒号**，不允许破折号、引号、方括号。
 
 另有一条**建议**（不是红线，也不是检查项）：不要手写指向其他博文的链接，理由见 [04-writing-style.md](references/04-writing-style.md) 第 6 节。偶尔为了读者有意加一条是可以的。
 
