@@ -1,13 +1,16 @@
 # -*- coding: utf-8 -*-
 
 """
-纯函数工具集: ``blog_id`` 的随机生成与 charset/长度校验, 公开 URL 的拼接.
+Pure helper functions: random ``blog_id`` generation, charset/length validation,
+and public URL building.
 
-设计参见 ``docs/blog-publishing-system-design.md`` 第 5, 6 节.
+For the design, see ``docs/source/04-Design``.
 
-**这个模块刻意保持简单**: 只放纯计算 (无 I/O / 无解析), 不放任何文件读写或文档
-结构理解逻辑. 那些去 :mod:`.blog_md` (文档 parse/render) 和 :mod:`.builder`
-(构建判定与流水线). 这样的分层让上层模块可以放心组合, 也让单测保持轻.
+**This module is deliberately simple**: pure computation only (no I/O, no parsing),
+no file reads or writes, no knowledge of document structure. Those belong in
+:mod:`.parser` / :mod:`.renderer` (document parse/render) and :mod:`.builder` (build
+decisions and pipeline). This layering lets higher-level modules compose these
+helpers safely and keeps the unit tests light.
 """
 
 from __future__ import annotations
@@ -27,9 +30,10 @@ def new_blog_id(
     charset: str = BLOG_ID_CHARSET,
 ) -> str:
     """
-    生成一个随机的 blog_id.
+    Generate a random blog_id.
 
-    默认 16 字符长度, 取自 57 字符的字符集, 熵约 93.3 bits.
+    By default 16 characters drawn from a 57-character charset, about 93.3 bits of
+    entropy.
     """
     return "".join(secrets.choice(charset) for _ in range(length))
 
@@ -38,7 +42,7 @@ def is_valid_blog_id(
     blog_id: T.Any,
     length: int = BLOG_ID_LENGTH,
 ) -> bool:
-    """校验 ``blog_id`` 是否符合规范: 长度匹配且每个字符都在 charset 内."""
+    """Check ``blog_id``: right length, and every character is in the charset."""
     if not isinstance(blog_id, str):
         return False
     if len(blog_id) != length:
@@ -53,10 +57,10 @@ def build_blog_url(
     with_index_html: bool = True,
 ) -> str:
     """
-    根据 ``blog_id``, ``domain``, ``prefix`` 拼出博客的公开 URL.
+    Build the public URL of a blog from ``blog_id``, ``domain`` and ``prefix``.
 
-    :param with_index_html: 默认 True 拼到 ``.../<blog_id>/index.html``;
-        False 时拼到 ``.../<blog_id>/`` 结尾.
+    :param with_index_html: If True (the default), the URL ends with
+        ``.../<blog_id>/index.html``; if False, it ends with ``.../<blog_id>/``.
     """
     domain = domain.strip("/")
     prefix = prefix.strip("/")

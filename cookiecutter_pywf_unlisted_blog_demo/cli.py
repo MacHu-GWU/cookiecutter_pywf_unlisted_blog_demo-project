@@ -1,28 +1,28 @@
 # -*- coding: utf-8 -*-
 
 """
-Unlisted blog 发布系统 CLI.
+CLI of the unlisted blog publishing system.
 
-通过 ``ubdemo <sub-command>`` 调用. 基于 python-fire.
+Invoked as ``ubdemo <sub-command>``. Built on python-fire.
 
-命令分组:
+Command groups:
 
-- ``ubdemo list groups|subgroups|blogs`` — 列出目录结构.
-- ``ubdemo check groups|subgroups|blogs`` — 校验 README.md 合规性.
-- ``ubdemo init group|subgroup|blog`` — 初始化 README.md.
-- 其余顶层命令: ``log``, ``build``, ``publish``, ``delete-orphans``,
+- ``ubdemo list groups|subgroups|blogs`` — list the folder structure.
+- ``ubdemo check groups|subgroups|blogs`` — validate README.md files.
+- ``ubdemo init group|subgroup|blog`` — initialize README.md.
+- Other top-level commands: ``log``, ``build``, ``publish``, ``delete-orphans``,
   ``repair-blog-ids``, ``update-subgroup``, ``generate-index``,
   ``new-blog-id``, ``is-valid-blog-id``, ``build-blog-url``.
 
-约定 (设计文档 §11):
+Conventions:
 
-- 单值结果直接 print 一行字符串.
-- 复合结果一律 ``json.dumps(..., indent=4, ensure_ascii=False)``, 方便上游
-  程序 / AI 直接 parse.
-- 所有"会改写状态"的动作统一用 ``--real-run`` 布尔 flag, 默认 ``False``
-  即 dry-run. 危险动作必须显式 opt-in.
-- 所有 batch 命令支持 ``--verbose`` (stderr 中间过程) 和
-  ``--print-json`` (stdout 结果 JSON) 两个独立开关.
+- A single-value result is printed as one line of text.
+- A compound result is always ``json.dumps(..., indent=4, ensure_ascii=False)``, so
+  upstream programs / AI agents can parse it directly.
+- Every action that changes state takes a ``--real-run`` boolean flag, ``False``
+  by default, meaning dry-run. Dangerous actions require an explicit opt-in.
+- Every batch command has two independent switches: ``--verbose`` (progress on
+  stderr) and ``--print-json`` (result JSON on stdout).
 """
 
 from __future__ import annotations
@@ -32,6 +32,7 @@ import sys
 from pathlib import Path
 
 import fire
+from botocore.exceptions import ClientError
 
 from . import api
 from .builder import build_all_blogs
@@ -63,14 +64,14 @@ def _print_json(value: dict) -> None:
 
 
 def _normalize_str_list(value: str | list | tuple | None) -> list[str] | None:
-    """把 fire 传进来的"多值参数"统一成 ``list[str] | None``.
+    """Normalize a multi-value argument from fire to ``list[str] | None``.
 
-    **Why:** fire 对同一个参数会给出三种形态 —— ``--x a`` 是 str,
-    ``--x a,b`` 是 tuple (它会 literal_eval), ``--x '["a","b"]'`` 是 list.
-    调用方只想拿到一个列表, 归一化放在 CLI 边界这一层.
+    **Why:** fire gives the same argument in three shapes: ``--x a`` is a str,
+    ``--x a,b`` is a tuple (fire runs literal_eval), ``--x '["a","b"]'`` is a list.
+    Callers only want a list, so the normalization lives at the CLI boundary.
 
-    空串 / 空列表当作"没传", 返回 None (= 不过滤), 避免把 ``--subgroups ""``
-    理解成"一个都不更新".
+    An empty string / empty list counts as "not given" and returns None (= no
+    filter), so ``--subgroups ""`` is not read as "update nothing".
     """
     if value is None:
         return None
@@ -83,12 +84,12 @@ def _normalize_str_list(value: str | list | tuple | None) -> list[str] | None:
 
 
 def _load_config(**overrides: str | None) -> Config:
-    """读取配置; CLI 显式传入的非空参数优先."""
+    """Load the config; non-empty arguments passed on the CLI take precedence."""
     return Config.load(**overrides)
 
 
 def _require(config: Config, check) -> None:
-    """调用 ``config`` 的检查方法, 缺值时打印要设置的环境变量并退出."""
+    """Run a ``config`` check; if a value is missing, print the env vars and exit."""
     try:
         check()
     except ConfigError as e:
@@ -97,16 +98,17 @@ def _require(config: Config, check) -> None:
 
 
 def _link_config(domain: str | None, prefix: str | None) -> Config:
-    """拼公开链接用的配置: 需要 domain 和 prefix."""
+    """Config for building public links: requires domain and prefix."""
     config = _load_config(r2_domain_name=domain, r2_prefix_name=prefix)
     _require(config, config.require_link)
     return config
 
 
 def _build_r2_s3_client(config: Config):
-    """工厂: 构造一个指向 Cloudflare R2 的 S3 client (走 S3 协议).
+    """Factory: build an S3 client pointing at Cloudflare R2 (over the S3 protocol).
 
-    publish / delete-orphans 的 dry-run 也要读远端对象做比对, 所以同样需要凭据.
+    The dry-runs of publish / delete-orphans also read remote objects to compare,
+    so they need credentials too.
     """
     _require(config, config.require_r2)
 
@@ -121,8 +123,34 @@ def _build_r2_s3_client(config: Config):
     )
 
 
+def _exit_on_r2_error(e: ClientError, config: Config) -> None:
+    """Print an R2 API error as JSON, with a hint for the common setup mistakes, and exit 1."""
+    code = e.response.get("Error", {}).get("Code", "")
+    hint = ""
+    if code == "NoSuchBucket":
+        hint = (
+            f"R2 says bucket {config.r2_bucket_name!r} does not exist at this endpoint. "
+            "Check that UBDEMO_R2_ENDPOINT is the S3 API endpoint of the account that owns "
+            "the bucket, as https://<account_id>.r2.cloudflarestorage.com with no "
+            "'/<bucket>' path at the end."
+        )
+    elif code in (
+        "AccessDenied",
+        "InvalidAccessKeyId",
+        "SignatureDoesNotMatch",
+        "Unauthorized",
+    ):
+        hint = (
+            "Check that the R2 API token in UBDEMO_R2_ACCESS_KEY / UBDEMO_R2_SECRET_KEY "
+            "belongs to the same account as UBDEMO_R2_ENDPOINT and has Object Read & Write "
+            "on this bucket."
+        )
+    _print_json({"error": code or type(e).__name__, "message": str(e), "hint": hint})
+    sys.exit(1)
+
+
 def _blog_doc_to_json(doc: BlogDoc) -> dict:
-    """把 :class:`BlogDoc` 序列化成 CLI 友好的 JSON 结构, 含每字段三态 + 错误."""
+    """Serialize a :class:`BlogDoc` to CLI-friendly JSON, with each field's status."""
 
     def _field_json(field) -> dict:
         value = field.value
@@ -161,10 +189,10 @@ def _print_check_summary(level: str, total: int, errors: int) -> None:
 
 
 class ListCli:
-    """列出 blogs/ 下的目录结构."""
+    """List the folder structure under blogs/."""
 
     def groups(self, dir_blogs: str | None = None) -> None:
-        """列出 blogs/ 下所有 Group."""
+        """List all Groups under blogs/."""
         result = api.list_groups(
             dir_blogs=Path(dir_blogs) if dir_blogs else None,
             valid_only=False,
@@ -172,7 +200,7 @@ class ListCli:
         result.print()
 
     def subgroups(self, dir_blogs: str | None = None) -> None:
-        """列出 blogs/ 下所有 SubGroup, 按 Group 分组."""
+        """List all SubGroups under blogs/, grouped by Group."""
         result = api.list_subgroups(
             dir_blogs=Path(dir_blogs) if dir_blogs else None,
             valid_only=False,
@@ -180,7 +208,7 @@ class ListCli:
         result.print()
 
     def blogs(self, dir_blogs: str | None = None) -> None:
-        """列出 blogs/ 下所有 Blog, 按 Group / SubGroup 分组."""
+        """List all Blogs under blogs/, grouped by Group / SubGroup."""
         result = api.list_blogs(
             dir_blogs=Path(dir_blogs) if dir_blogs else None,
             valid_only=False,
@@ -194,10 +222,10 @@ class ListCli:
 
 
 class CheckCli:
-    """校验 README.md 合规性."""
+    """Validate README.md files."""
 
     def groups(self, dir_blogs: str | None = None) -> None:
-        """检查所有 Group 的 README.md 是否合规."""
+        """Check that the README.md of every Group is valid."""
         result = api.list_groups(
             dir_blogs=Path(dir_blogs) if dir_blogs else None,
             valid_only=False,
@@ -214,7 +242,7 @@ class CheckCli:
         _print_check_summary("group", len(result.groups), errors)
 
     def subgroups(self, dir_blogs: str | None = None) -> None:
-        """检查所有 SubGroup 的 README.md 是否合规."""
+        """Check that the README.md of every SubGroup is valid."""
         result = api.list_subgroups(
             dir_blogs=Path(dir_blogs) if dir_blogs else None,
             valid_only=False,
@@ -233,7 +261,7 @@ class CheckCli:
         _print_check_summary("subgroup", total, errors)
 
     def blogs(self, dir_blogs: str | None = None) -> None:
-        """检查所有 Blog 的 README.md 是否合规."""
+        """Check that the README.md of every Blog is valid."""
         result = api.list_blogs(
             dir_blogs=Path(dir_blogs) if dir_blogs else None,
             valid_only=False,
@@ -258,13 +286,13 @@ class CheckCli:
 
 
 class InitCli:
-    """初始化 Group / SubGroup / Blog 的 README.md."""
+    """Initialize the README.md of a Group / SubGroup / Blog."""
 
     def group(self, path: str) -> None:
         """
-        初始化 Group 目录的 README.md.
+        Initialize the README.md of a Group folder.
 
-        ``path`` 支持绝对路径 / repo 相对路径 (``blogs/...``) / blogs 相对路径.
+        ``path`` may be absolute, repo-relative (``blogs/...``), or blogs-relative.
         """
         dir_path = resolve_group_path(path)
         try:
@@ -281,10 +309,10 @@ class InitCli:
         prefix: str | None = None,
     ) -> None:
         """
-        初始化 SubGroup 目录的 README.md.
+        Initialize the README.md of a SubGroup folder.
 
-        ``path`` 支持绝对路径 / repo 相对路径 (``blogs/...``) / blogs 相对路径.
-        ``domain`` / ``prefix`` 未提供时从配置 (:class:`.config.Config`) 读取.
+        ``path`` may be absolute, repo-relative (``blogs/...``), or blogs-relative.
+        ``domain`` / ``prefix`` default to the config (:class:`.config.Config`).
         """
         dir_path = resolve_subgroup_path(path)
         config = _link_config(domain, prefix)
@@ -308,11 +336,11 @@ class InitCli:
         author: str = "UbdemoAuthor",
     ) -> None:
         """
-        初始化 Blog 目录的 README.md.
+        Initialize the README.md of a Blog folder.
 
-        ``path`` 支持绝对路径 / repo 相对路径 (``blogs/...``) / blogs 相对路径.
-        ``domain`` / ``prefix`` 未提供时从配置 (:class:`.config.Config`) 读取.
-        ``author`` 默认 ``UbdemoAuthor``.
+        ``path`` may be absolute, repo-relative (``blogs/...``), or blogs-relative.
+        ``domain`` / ``prefix`` default to the config (:class:`.config.Config`).
+        ``author`` defaults to ``UbdemoAuthor``.
         """
         dir_path = resolve_blog_path(path)
         config = _link_config(domain, prefix)
@@ -331,12 +359,12 @@ class InitCli:
 
 
 # ============================================================================
-# Root CLI — 顶层命令 + 子命令组挂载
+# Root CLI — top-level commands + mounted sub-command groups
 # ============================================================================
 
 
 class Cli:
-    """ubdemo 命令行入口."""
+    """Entry point of the ubdemo command line."""
 
     def __init__(self):
         self.list = ListCli()
@@ -346,7 +374,7 @@ class Cli:
     # ------- pure utility commands -------
 
     def new_blog_id(self, length: int = api.BLOG_ID_LENGTH) -> None:
-        """随机生成一个 blog_id."""
+        """Generate a random blog_id."""
         print(new_blog_id(length=length))
 
     def is_valid_blog_id(
@@ -354,7 +382,7 @@ class Cli:
         blog_id: str,
         length: int = api.BLOG_ID_LENGTH,
     ) -> None:
-        """校验 ``blog_id`` 是否符合规范 (长度 + charset)."""
+        """Check that ``blog_id`` is valid (length + charset)."""
         print(is_valid_blog_id(blog_id, length=length))
 
     def build_blog_url(
@@ -364,7 +392,7 @@ class Cli:
         prefix: str | None = None,
         with_index_html: bool = True,
     ) -> None:
-        """根据 ``blog_id`` / ``domain`` / ``prefix`` 拼出公开 URL."""
+        """Build the public URL from ``blog_id`` / ``domain`` / ``prefix``."""
         config = _link_config(domain, prefix)
         blog_url = build_blog_url(
             blog_id=blog_id,
@@ -376,10 +404,10 @@ class Cli:
 
     def log(self, path: str) -> None:
         """
-        解析一篇博客 ``.md``, 输出每个字段的状态 / raw / value / error.
+        Parse one blog ``.md`` and print each field's status / raw / value / error.
 
-        基于 parser 的 collect-and-no-throw 模型, 任何文档无论合不合规
-        都返回结果 (除非文件本身读不到).
+        The parser follows a collect-and-no-throw model, so every document returns
+        a result, valid or not (unless the file itself cannot be read).
         """
         p = Path(path)
         try:
@@ -403,14 +431,15 @@ class Cli:
         print_json: bool = True,
     ) -> None:
         """
-        扫 ``blogs/`` 下所有 ``.md``, 修复 ``blog_id`` 与 ``本文链接`` 字段.
+        Scan every ``.md`` under ``blogs/`` and repair its ``blog_id`` and
+        ``本文链接`` fields.
 
-        - VALID ``blog_id`` 永不动 (设计 §6 "终身不变").
-        - MISSING / INVALID 批量生成新 ID.
-        - 重复 ``blog_id`` 立即报错, 不写任何文件.
+        - A VALID ``blog_id`` is never touched (it never changes for life).
+        - MISSING / INVALID ones get new IDs in bulk.
+        - A duplicate ``blog_id`` fails at once, before any file is written.
 
-        :param verbose: True 时逐文件打印检测 / 变更过程.
-        :param print_json: True 时把最终结果 JSON 打到 stdout (默认).
+        :param verbose: If True, print the checks / changes file by file.
+        :param print_json: If True (the default), print the final result JSON to stdout.
         """
         config = _link_config(domain, prefix)
         try:
@@ -472,13 +501,13 @@ class Cli:
         print_json: bool = True,
     ) -> None:
         """
-        批量更新 SubGroup README.md 的 ``## 文章目录`` section.
+        Update the ``## 文章目录`` section of SubGroup README.md files in bulk.
 
-        :param subgroups: 只更新指定的 SubGroup, 用 ``<group>/<subgroup>``
-            全名; 多个用逗号分隔. 不传则更新全部.
-            例: ``--subgroups by-topic/sample-roadmap``.
-        :param verbose: True 时逐文件打印中间过程.
-        :param print_json: True 时把最终结果 JSON 打到 stdout (默认).
+        :param subgroups: Update only these SubGroups, by full name
+            ``<group>/<subgroup>``; separate several with commas. Omit to update
+            all. Example: ``--subgroups by-topic/sample-roadmap``.
+        :param verbose: If True, print progress file by file.
+        :param print_json: If True (the default), print the final result JSON to stdout.
         """
         report = update_all_subgroups(
             dir_blogs=Path(dir_blogs) if dir_blogs else None,
@@ -515,11 +544,11 @@ class Cli:
         out: str = "",
     ) -> None:
         """
-        解析所有博文, 摘取 title / topic / link, 生成索引 markdown.
+        Parse all posts, extract title / topic / link, and generate an index markdown.
 
-        :param dir_blogs: 博客源目录, 默认 ``PathEnum.dir_blogs``.
-        :param out: 输出 .md 文件路径. 空字符串 (默认) 写到
-            ``tmp/blog-index.md``; ``-`` 打印到 stdout.
+        :param dir_blogs: Blog source folder, ``PathEnum.dir_blogs`` by default.
+        :param out: Output .md file path. An empty string (the default) writes to
+            ``tmp/blog-index.md``; ``-`` prints to stdout.
         """
         result = api.list_blogs(
             dir_blogs=Path(dir_blogs) if dir_blogs else None,
@@ -558,13 +587,17 @@ class Cli:
         print_json: bool = True,
     ) -> None:
         """
-        扫描 ``blogs/`` 并把所有合法博客渲染到 ``tmp/blogs/<blog_id>/`` 下.
+        Scan ``blogs/`` and render every valid blog into ``tmp/blogs/<blog_id>/``.
 
-        :param skip_invalid: 默认 True, 没有 VALID blog_id 的 blog 静默跳过.
-        :param workers: worker 进程数, 默认 ``os.cpu_count()``. ``1`` 强制串行.
-        :param real_run: 默认 False 即 dry-run. True 才真清产物 + 渲染.
-        :param verbose: True 时把每个文件的扫描 / 跳过 / 渲染过程打到 stderr.
-        :param print_json: True 时把最终结果 JSON 打到 stdout (默认).
+        :param skip_invalid: True by default: blogs without a VALID blog_id are
+            skipped silently.
+        :param workers: Number of worker processes, ``os.cpu_count()`` by default.
+            ``1`` forces serial execution.
+        :param real_run: False by default, meaning dry-run. Only True actually
+            cleans the output and renders.
+        :param verbose: If True, print each file's scan / skip / render steps to
+            stderr.
+        :param print_json: If True (the default), print the final result JSON to stdout.
         """
         try:
             report = build_all_blogs(
@@ -608,13 +641,13 @@ class Cli:
         print_json: bool = True,
     ) -> None:
         """
-        把 ``tmp/blogs/`` 同步上传到 R2 bucket.
+        Sync ``tmp/blogs/`` up to the R2 bucket.
 
-        只上传不删除; 孤儿走 ``delete-orphans``.
+        Uploads only, never deletes; orphans are handled by ``delete-orphans``.
 
-        :param domain: 公开域名 (用于日志和 JSON 报告里展示完整 URL).
-        :param verbose: True 时逐对象打印 HEAD/PUT 过程到 stderr.
-        :param print_json: True 时把最终结果 JSON 打到 stdout (默认).
+        :param domain: Public domain (to show full URLs in logs and the JSON report).
+        :param verbose: If True, print the HEAD/PUT steps per object to stderr.
+        :param print_json: If True (the default), print the final result JSON to stdout.
         """
         config = _load_config(
             r2_bucket_name=bucket,
@@ -633,6 +666,8 @@ class Cli:
                 real_run=real_run,
                 verbose=verbose,
             )
+        except ClientError as e:
+            _exit_on_r2_error(e, config)
         except (FileNotFoundError, NotADirectoryError, ValueError, OSError) as e:
             _print_json({"error": type(e).__name__, "message": str(e)})
             sys.exit(1)
@@ -677,11 +712,11 @@ class Cli:
         print_json: bool = True,
     ) -> None:
         """
-        比对本地 ``tmp/blogs/`` 与 R2 bucket prefix, 列出 / 删除孤儿.
+        Compare local ``tmp/blogs/`` with the R2 bucket prefix; list / delete orphans.
 
-        :param domain: 公开域名 (用于日志展示完整 URL).
-        :param verbose: True 时逐 key 打印.
-        :param print_json: True 时把最终结果 JSON 打到 stdout (默认).
+        :param domain: Public domain (to show full URLs in logs).
+        :param verbose: If True, print key by key.
+        :param print_json: If True (the default), print the final result JSON to stdout.
         """
         config = _load_config(
             r2_bucket_name=bucket,
@@ -704,6 +739,8 @@ class Cli:
             print("🚨🚨🚨 REFUSED TO DELETE 🚨🚨🚨", file=sys.stderr)
             print(str(e), file=sys.stderr)
             sys.exit(2)
+        except ClientError as e:
+            _exit_on_r2_error(e, config)
         except (FileNotFoundError, NotADirectoryError, OSError) as e:
             _print_json({"error": type(e).__name__, "message": str(e)})
             sys.exit(1)

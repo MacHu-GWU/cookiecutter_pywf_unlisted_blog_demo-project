@@ -1,22 +1,26 @@
 # -*- coding: utf-8 -*-
 
 """
-Markdown -> HTML 渲染管线.
+Markdown -> HTML rendering pipeline.
 
-输入: 一篇博客的 markdown 文本 (含 YAML frontmatter).
-输出: 一份独立的 HTML 文档.
+Input: the markdown text of one blog post (with YAML frontmatter).
+Output: a standalone HTML document.
 
-设计要点:
+Design notes:
 
-- YAML frontmatter (文件最顶部 ``---`` 包裹的块) 在渲染前被剥离.
-- TOC 自动生成, **仅含 H2 标题**, 放在 H1 + metadata blockquote 之后.
-- ``` ```python / ```bash ``` 等带语言标签的 fenced code block 由我们自写的
-  preprocessor 接管: 走 Pygments 做服务端语法高亮, 行号 (``linenos=table``),
-  并在代码块上方加一条 header bar, 含语言名 + Copy 按钮.
-- ``` ```mermaid ``` block 保留原文本, 包成 ``<pre class="mermaid">``,
-  由浏览器端 mermaid.js (CDN 加载) 渲染.
+- The YAML frontmatter (the ``---`` fenced block at the very top) is stripped
+  before rendering.
+- The TOC is generated automatically, **H2 headings only**, and placed after
+  the H1 and the metadata blockquote.
+- Fenced code blocks with a language tag (``` ```python ```, ``` ```bash ```,
+  ...) are handled by our own preprocessor: server-side highlighting with
+  Pygments, line numbers (``linenos=table``), and a header bar above the block
+  with the language name and a Copy button.
+- ``` ```mermaid ``` blocks keep their source text, wrapped in
+  ``<pre class="mermaid">``, and are rendered in the browser by mermaid.js
+  (loaded from a CDN).
 
-外部依赖: ``markdown`` + ``pygments``.
+External dependencies: ``markdown`` + ``pygments``.
 """
 
 from __future__ import annotations
@@ -38,14 +42,15 @@ from pygments.util import ClassNotFound
 
 _FRONTMATTER_RE = re.compile(r"\A---\s*\n.*?\n---\s*\n?", re.DOTALL)
 
-# 仅匹配 ```mermaid 块, 由专用 preprocessor 处理.
+# Matches only ```mermaid blocks; handled by a dedicated preprocessor.
 _MERMAID_BLOCK_RE = re.compile(
     r"^```mermaid[ \t]*\n(.*?)^```[ \t]*$",
     re.DOTALL | re.MULTILINE,
 )
 
-# 匹配所有其他 ``` 围栏代码块. lang 允许字母 / 数字 / + / -.
-# (mermaid 块已经被先一步的 _MermaidPreprocessor stash 走, 这里不会再撞.)
+# Matches every other ``` fenced code block. lang allows letters, digits, + and -.
+# (mermaid blocks were already stashed by the earlier _MermaidPreprocessor, so
+# they never reach this pattern.)
 _CODE_BLOCK_RE = re.compile(
     r"^```([\w+\-]*)[ \t]*\n(.*?)^```[ \t]*$",
     re.DOTALL | re.MULTILINE,
@@ -54,54 +59,61 @@ _CODE_BLOCK_RE = re.compile(
 _H1_RE = re.compile(r"^#\s+(.+?)\s*$", re.MULTILINE)
 _H1_LINE_RE = re.compile(r"^#\s+\S")
 
-# 钉在大版本上, 让 patch 和 minor 自动跟进, 但不会在某天被 major 悄悄换掉.
+# Pinned to a major version: patch and minor releases follow automatically,
+# but a new major never slips in silently.
 #
-# **为什么是 11 而不是 10:** 作者写图用的 mermaid-styles skill 以 v11.3 的
-# ``@{ shape: ... }`` 节点语法为主形式 (v11.3 以下才退回 ``([...])`` 这类
-# 旧写法). 渲染器停在 10 会让按规范写出来的图直接报 Syntax error.
+# **Why 11, not 10:** the mermaid-styles skill that authors use for diagrams
+# treats the v11.3 ``@{ shape: ... }`` node syntax as the primary form (older
+# forms like ``([...])`` are only the fallback below v11.3). A renderer stuck
+# on 10 would fail with a Syntax error on diagrams written to the standard.
 #
-# 换大版本之前先跑一次全量回归: 把 ``blogs/`` 下所有 ```mermaid 块抽出来,
-# 在目标版本里逐个 ``parse`` 加 ``render``, 确认没有存量图被新版本判死。
+# Before moving to a new major, run a full regression: extract every
+# ```mermaid block under ``blogs/``, ``parse`` and ``render`` each one in the
+# target version, and confirm no existing diagram breaks.
 _MERMAID_CDN = "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs"
 
 _DEFAULT_TITLE = "Ubdemo Blog"
 
-#: 每个页面 ``<head>`` 里的 robots 指令. 页面靠不可推测的 URL 分享, 不希望被
-#: 搜索引擎收录, 也不希望爬虫顺着页面里的链接继续抓取.
+#: The robots directive in every page's ``<head>``. Pages are shared through
+#: unguessable URLs, so they must not be indexed by search engines, and
+#: crawlers must not follow the links on them.
 ROBOTS_META_CONTENT = "noindex,nofollow"
 
-#: 每个页面 ``<head>`` 里的 referrer 策略. 页面从 CDN 加载 mermaid.js, 读者也
-#: 会点开正文里的外链; ``no-referrer`` 保证页面 URL (含 blog_id) 不会通过
-#: ``Referer`` 头出现在第三方的日志里.
+#: The referrer policy in every page's ``<head>``. Pages load mermaid.js from a
+#: CDN and readers click external links in the text; ``no-referrer`` keeps the
+#: page URL (which contains the blog_id) out of third-party logs via the
+#: ``Referer`` header.
 REFERRER_META_CONTENT = "no-referrer"
 
-# CSS 和 JS 从外部文件加载, 避免 Python 源码里嵌入大段前端资源.
-# 文件位于本包的 static/ 目录, 通过 pyproject.toml package-data 打包.
+# CSS and JS are loaded from separate files, so the Python source does not
+# embed large frontend assets. The files live in this package's static/
+# directory and are shipped via package-data in pyproject.toml.
 _STATIC_PKG = importlib.resources.files(__package__).joinpath("static")
 _BASE_CSS = _STATIC_PKG.joinpath("blog.css").read_text(encoding="utf-8")
 _COPY_JS = _STATIC_PKG.joinpath("copy.js").read_text(encoding="utf-8")
 
 
 def strip_frontmatter(content: str) -> str:
-    """剥离文件最顶部的 YAML frontmatter (``---`` 包裹) 并返回剩余正文."""
+    """Strip the YAML frontmatter (fenced by ``---``) at the top and return the rest."""
     return _FRONTMATTER_RE.sub("", content, count=1)
 
 
 def _insert_toc_marker(md_text: str) -> str:
     """
-    在 博客标准结构的 metadata blockquote 之后插入 ``[TOC]`` 占位符.
-    Python-Markdown 的 ``toc`` 扩展会把 ``[TOC]`` 原地替换为渲染后的 TOC,
-    所以 TOC 的位置由这里决定, 不再钉在文档顶部.
+    Insert a ``[TOC]`` placeholder after the metadata blockquote of the
+    standard blog structure. Python-Markdown's ``toc`` extension replaces
+    ``[TOC]`` in place with the rendered TOC, so this function decides where
+    the TOC goes instead of pinning it to the top of the document.
 
-    判定规则:
+    Rules:
 
-    1. 找文档第一个 H1.
-    2. 如果 H1 之后 (允许中间有空行) 紧跟一个 blockquote, 视其为 metadata
-       blockquote, 在它之后插入 ``[TOC]``.
-    3. 否则在 H1 之后直接插入 ``[TOC]``.
-    4. 找不到 H1 则插在文档最开头.
+    1. Find the first H1 of the document.
+    2. If a blockquote follows the H1 (blank lines in between are allowed),
+       treat it as the metadata blockquote and insert ``[TOC]`` after it.
+    3. Otherwise insert ``[TOC]`` right after the H1.
+    4. If there is no H1, insert it at the very start of the document.
 
-    出现意外结构时位置会前移, 但 TOC 一定会出现, 不会丢失.
+    With an unexpected structure the TOC moves up, but it always appears.
     """
     lines = md_text.split("\n")
     n = len(lines)
@@ -132,7 +144,7 @@ def _insert_toc_marker(md_text: str) -> str:
 
 
 def _highlight_code(code: str, lang: str) -> str:
-    """用 Pygments 把 ``code`` 渲染成带行号的 HTML 片段."""
+    """Render ``code`` with Pygments into an HTML fragment with line numbers."""
     try:
         lexer = get_lexer_by_name(lang, stripall=False) if lang else TextLexer()
     except ClassNotFound:
@@ -147,9 +159,10 @@ def _highlight_code(code: str, lang: str) -> str:
 
 class _MermaidPreprocessor(Preprocessor):
     """
-    把 ```mermaid 块替换为 raw HTML 占位符, 避免被后续 fenced code 处理.
-    占位符走 ``md.htmlStash``, 在整个 Markdown pipeline 结束前不会被解析,
-    最后才被替换回真实 HTML.
+    Replace ```mermaid blocks with raw HTML placeholders so that the later
+    fenced code handling skips them. The placeholders go through
+    ``md.htmlStash``: they are not parsed during the Markdown pipeline and are
+    swapped back for the real HTML at the end.
     """
 
     def run(self, lines):
@@ -168,11 +181,12 @@ class _MermaidPreprocessor(Preprocessor):
 
 class _FencedCodePreprocessor(Preprocessor):
     """
-    接管 ``` ``` 围栏代码块. 调用 Pygments 高亮 (含行号), 外层套
-    header bar (语言名 + Copy 按钮). 整段塞进 ``md.htmlStash``.
+    Handle ``` ``` fenced code blocks: highlight with Pygments (with line
+    numbers) and wrap in a header bar (language name + Copy button). The whole
+    block goes into ``md.htmlStash``.
 
-    必须在 ``_MermaidPreprocessor`` (priority 27) 之后, 在 Python-Markdown
-    内置的 ``fenced_code`` (priority 25) 之前运行, 即 priority 26.
+    Must run after ``_MermaidPreprocessor`` (priority 27) and before
+    Python-Markdown's built-in ``fenced_code`` (priority 25), hence priority 26.
     """
 
     def run(self, lines):
@@ -218,11 +232,12 @@ def render_markdown_to_html(
     title: str | None = None,
 ) -> str:
     """
-    把 markdown 字符串渲染成完整的 HTML 文档.
+    Render a markdown string into a complete HTML document.
 
-    :param content: 博客 markdown 内容 (可含, 也可不含 YAML frontmatter).
-    :param title: 可选. 不指定则尝试用文档第一个 H1 文本; 再不行用一个默认值.
-    :return: 独立可在浏览器直接打开的 HTML 字符串.
+    :param content: blog markdown content, with or without YAML frontmatter.
+    :param title: optional. If omitted, use the text of the first H1, or a
+        default value if there is none.
+    :return: a standalone HTML string that opens directly in a browser.
     """
     body_md = _insert_toc_marker(strip_frontmatter(content))
 

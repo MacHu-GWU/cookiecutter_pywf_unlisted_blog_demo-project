@@ -1,11 +1,12 @@
 # -*- coding: utf-8 -*-
 
 """
-CLI 路径参数解析.
+Resolution of CLI path arguments.
 
-``resolve_*_path`` 系列: 将 CLI 传入的路径 (绝对 / repo 相对 / blogs 相对)
-归一化为绝对路径, 并校验是否落在 ``blogs/`` 下且符合层级命名规范.
-配置项 (bucket, domain, prefix, 凭据) 见 :mod:`.config`.
+The ``resolve_*_path`` functions normalize a path passed on the CLI (absolute,
+repo-relative, or blogs-relative) to an absolute path, and check that it lies under
+``blogs/`` and follows the naming rules of its level.
+For config values (bucket, domain, prefix, credentials) see :mod:`.config`.
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ from .scanner import is_valid_group_folder_name
 from .scanner import is_valid_blog_folder_name
 
 # ============================================================================
-# 路径解析
+# Path resolution
 # ============================================================================
 
 _BLOGS_DIR_NAME = "blogs"
@@ -25,12 +26,13 @@ _BLOGS_DIR_NAME = "blogs"
 
 def _to_absolute(raw: str) -> Path:
     """
-    将 CLI 输入的路径归一化为绝对路径.
+    Normalize a path given on the CLI to an absolute path.
 
-    支持三种形式:
-    1. 绝对路径: 直接用.
-    2. 以 ``blogs/`` 开头的 repo 相对路径: 拼上 repo root.
-    3. 其他: 视为 blogs 目录下的相对路径, 拼上 ``<repo_root>/blogs/``.
+    Three forms are supported:
+    1. Absolute path: used as is.
+    2. Repo-relative path starting with ``blogs/``: joined to the repo root.
+    3. Anything else: treated as relative to the blogs directory and joined to
+       ``<repo_root>/blogs/``.
     """
     p = Path(raw)
     if p.is_absolute():
@@ -44,7 +46,7 @@ def _to_absolute(raw: str) -> Path:
 
 
 def _check_under_blogs(abspath: Path) -> None:
-    """确保路径在 blogs/ 目录下."""
+    """Ensure the path is under the blogs/ directory."""
     try:
         abspath.relative_to(path_enum.dir_blogs)
     except ValueError:
@@ -54,7 +56,7 @@ def _check_under_blogs(abspath: Path) -> None:
         )
 
 
-# 每一层的名称、校验函数、错误提示. 按 group → subgroup → blog 顺序排列.
+# Name, validator, and error message of each level, ordered group → subgroup → blog.
 _LEVEL_VALIDATORS: list[tuple[str, callable, str]] = [
     ("group", is_valid_group_folder_name, "invalid group folder name: {!r}"),
     ("subgroup", is_valid_group_folder_name, "invalid subgroup folder name: {!r}"),
@@ -67,10 +69,10 @@ _LEVEL_VALIDATORS: list[tuple[str, callable, str]] = [
 
 
 def _resolve_path(raw: str, depth: int, label: str) -> Path:
-    """解析并校验 blogs/ 下指定深度的路径.
+    """Resolve and validate a path at the given depth under blogs/.
 
-    :param depth: 期望的目录层级深度 (group=1, subgroup=2, blog=3).
-    :param label: 用于错误消息的层级名称.
+    :param depth: Expected directory depth (group=1, subgroup=2, blog=3).
+    :param label: Level name used in error messages.
     """
     abspath = _to_absolute(raw)
     _check_under_blogs(abspath)
@@ -89,15 +91,15 @@ def _resolve_path(raw: str, depth: int, label: str) -> Path:
 
 
 def resolve_group_path(raw: str) -> Path:
-    """解析 group 路径: ``blogs/<group>/``."""
+    """Resolve a group path: ``blogs/<group>/``."""
     return _resolve_path(raw, depth=1, label="group")
 
 
 def resolve_subgroup_path(raw: str) -> Path:
-    """解析 subgroup 路径: ``blogs/<group>/<subgroup>/``."""
+    """Resolve a subgroup path: ``blogs/<group>/<subgroup>/``."""
     return _resolve_path(raw, depth=2, label="subgroup")
 
 
 def resolve_blog_path(raw: str) -> Path:
-    """解析 blog 路径: ``blogs/<group>/<subgroup>/<seq>-<slug>/``."""
+    """Resolve a blog path: ``blogs/<group>/<subgroup>/<seq>-<slug>/``."""
     return _resolve_path(raw, depth=3, label="blog")

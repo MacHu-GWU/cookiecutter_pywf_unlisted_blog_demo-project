@@ -24,11 +24,13 @@ class PathEnum:
     dir_tmp = dir_project_root / "tmp"
 
     # Blogs
-    # 博客源目录: group / subgroup / blog 三层 README.md 加图片.
+    # Blog sources: README.md at three levels (group / subgroup / blog) plus images.
     dir_blogs = dir_project_root / "blogs"
-    # 构建产物, 也是 R2 bucket prefix 的本地镜像: 每个页面一个 ``<blog_id>/`` 子目录.
+    # Build output, a local mirror of the R2 bucket prefix:
+    # one ``<blog_id>/`` folder per page.
     dir_tmp_blogs = dir_tmp / "blogs"
-    # 博客索引 markdown, 汇总所有博文的 title / topic / link. 只在本地, 从不发布.
+    # Blog index markdown: title / topic / link of every post.
+    # Local only, never published.
     path_tmp_blog_index = dir_tmp / "blog-index.md"
 
     # Source Code

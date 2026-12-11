@@ -1,24 +1,28 @@
 # -*- coding: utf-8 -*-
 
 """
-博客 ``blog_id`` 与 ``本文链接`` 字段的批量修复管线.
+Batch repair pipeline for the ``blog_id`` and ``本文链接`` fields of blogs.
 
-基于新的三层模型 (Group / SubGroup / Blog) 和 parser / emitter 重写.
-修复范围: SubGroup + Blog 层级 (两者都有 ``blog_id`` 和 ``本文链接``).
-Group 层级不参与 (无 metadata).
+Built on the three-level model (Group / SubGroup / Blog) and the parser / emitter.
+Scope: the SubGroup and Blog levels (both have ``blog_id`` and ``本文链接``).
+The Group level is skipped (it has no metadata).
 
-设计契约 (与 repair_old 一致):
+Design contract (see ``docs/source/04-Design/index.rst``):
 
-- ``blog_id`` 一旦 VALID 就 **永不动** (设计 §6 "终身不变").
-  只有 MISSING / INVALID 才会被分配新 ID.
-  **Why:** blog_id 是外部公开 URL 的一部分, 一旦被搜索引擎收录或用户
-  收藏, 改 ID 就意味着所有旧链接 404. 因此 VALID 的 ID 视为已承诺契约.
-- 重复 ``blog_id`` **fail-fast** 抛 :class:`DuplicateBlogIdError`.
-  **Why:** 两篇博客共享同一个 ID 意味着它们的公开 URL 冲突, 后上传的会
-  覆盖前一个. 这是数据损坏, 必须在任何写操作之前立即中断.
-- ``本文链接`` 总是按 ``build_blog_url(final_blog_id, domain, prefix)`` 推算,
-  跟当前值不一致就更新.
-- 写回走 emitter, head 区域被规范化, body 字节级保留.
+- Once a ``blog_id`` is VALID it is **never touched** (it is permanent for life).
+  Only MISSING / INVALID ids get a new ID.
+  **Why:** the blog_id is part of a public URL. Once a search engine has indexed
+  it or a reader has bookmarked it, changing the ID turns every old link into a
+  404. A VALID ID is therefore a committed contract.
+- A duplicate ``blog_id`` **fails fast** with :class:`DuplicateBlogIdError`.
+  **Why:** two posts sharing one ID means their public URLs collide, and the one
+  uploaded later overwrites the earlier one. That is data corruption, so the run
+  must stop before any write.
+- ``本文链接`` is always derived from
+  ``build_blog_url(final_blog_id, domain, prefix)`` and updated whenever it differs
+  from the current value.
+- Write-back goes through the emitter: the head section is normalized, the body
+  is preserved byte for byte.
 """
 
 from __future__ import annotations
@@ -41,9 +45,10 @@ from .scanner import is_valid_group_dir
 from .utils import build_blog_url
 from .utils import new_blog_id
 
-# 为什么是 10,000: blog_id 字符集 57 字符 × 16 位 ≈ 2.4×10^28 种组合.
-# 即使已有数千个 ID, 每次随机碰撞概率 < 10^-24, 10,000 次重试在实践中
-# 永远不会耗尽. 这个数字只是兜底, 防止 RNG 故障时死循环.
+# Why 10,000: a 57-character charset at 16 positions gives ≈ 2.4×10^28 combinations.
+# Even with thousands of existing IDs, the chance of a collision per draw is
+# < 10^-24, so 10,000 retries never run out in practice. The number is only a
+# safety net against an infinite loop if the RNG fails.
 _MAX_ID_GENERATION_RETRIES = 10_000
 
 
@@ -53,13 +58,13 @@ class DocLevelEnum(str, enum.Enum):
 
 
 # ============================================================================
-# Report 数据结构
+# Report data structures
 # ============================================================================
 
 
 @dataclasses.dataclass(frozen=True)
 class FieldChange:
-    """单字段的 old -> new 变更. ``old`` 为 ``None`` 表示原本 MISSING."""
+    """An old -> new change of one field. ``old`` is ``None`` when the field was MISSING."""
 
     # fmt: off
     old: str | None
@@ -69,7 +74,7 @@ class FieldChange:
 
 @dataclasses.dataclass(frozen=True)
 class DocUpdate:
-    """一个文档在 repair 中的变更."""
+    """The changes repair makes to one document."""
 
     # fmt: off
     path: Path
@@ -81,7 +86,7 @@ class DocUpdate:
 
 @dataclasses.dataclass(frozen=True)
 class RepairReport:
-    """:func:`repair_blog_ids` 的返回值."""
+    """Return value of :func:`repair_blog_ids`."""
 
     # fmt: off
     real_run: bool
@@ -97,29 +102,29 @@ class RepairReport:
 
 
 class DuplicateBlogIdError(ValueError):
-    """两篇或更多文档共享同一个 VALID ``blog_id``."""
+    """Two or more documents share the same VALID ``blog_id``."""
 
 
 # ============================================================================
-# 内部: 扫描 + 通用工具
+# Internal: scanning and shared helpers
 # ============================================================================
 
 
 @dataclasses.dataclass
 class _ParsedDoc:
-    """统一包装 SubGroup / Blog 的 parse 结果, 方便批量处理."""
+    """Uniform wrapper around a SubGroup / Blog parse result, for batch processing."""
 
     # fmt: off
     path: Path
     level: DocLevelEnum
     blog_id_field: DocField[str]
     link_field: DocField[Link]
-    content: str  # 原始文件内容, 写回时重新 parse + emit
+    content: str  # original file content, re-parsed and emitted on write-back
     # fmt: on
 
 
 def _scan_docs(dir_blogs: Path) -> list[_ParsedDoc]:
-    """扫描 dir_blogs, 返回所有 SubGroup + Blog 的 parse 结果."""
+    """Scan dir_blogs and return the parse results of every SubGroup and Blog."""
     results: list[_ParsedDoc] = []
 
     for group_dir in sorted(dir_blogs.iterdir()):
@@ -212,7 +217,7 @@ def _write_back_doc(
     new_blog_id: str,
     new_link_url: str,
 ) -> None:
-    """重新 parse + 替换 blog_id/link + emit 写回 (SubGroup 与 Blog 通用)."""
+    """Re-parse, replace blog_id/link, and emit back to disk (for both SubGroup and Blog)."""
     parse_fn, emit_fn = _LEVEL_PARSE_EMIT[level]
     doc = parse_fn(content)
     new_metadata = doc.metadata.model_copy(
@@ -226,7 +231,7 @@ def _write_back_doc(
 
 
 # ============================================================================
-# 公开 API
+# Public API
 # ============================================================================
 
 
@@ -239,19 +244,21 @@ def repair_blog_ids(
     verbose: bool = False,
 ) -> RepairReport:
     """
-    扫 ``dir_blogs`` 下所有 SubGroup + Blog README.md, 修复 ``blog_id`` 与 ``link``.
+    Scan every SubGroup and Blog README.md under ``dir_blogs`` and repair
+    ``blog_id`` and ``link``.
 
-    5 阶段: scan+parse -> 去重检查 -> 批量生成 -> 算 diff -> 回写.
+    Five stages: scan + parse -> duplicate check -> batch generate -> compute
+    diff -> write back.
 
-    :param domain: 公开域名.
-    :param prefix: URL 前缀.
-    :param dir_blogs: 扫描根目录, 默认 :attr:`PathEnum.dir_blogs`.
-    :param with_index_html: ``build_blog_url`` 的同名参数, 默认 True.
-    :param real_run: 默认 False 即 dry-run. True 才真写文件.
-    :param verbose: 默认 False 静默. True 时逐文件打印中间过程.
+    :param domain: public domain.
+    :param prefix: URL prefix.
+    :param dir_blogs: root directory to scan, defaults to :attr:`PathEnum.dir_blogs`.
+    :param with_index_html: same as the ``build_blog_url`` parameter, default True.
+    :param real_run: default False means dry-run; only True writes files.
+    :param verbose: default False is silent; True prints progress per file.
 
-    :raises DuplicateBlogIdError: 存在重复 ``blog_id`` 时.
-    :raises FileNotFoundError: ``dir_blogs`` 不存在.
+    :raises DuplicateBlogIdError: if a ``blog_id`` is duplicated.
+    :raises FileNotFoundError: if ``dir_blogs`` does not exist.
     """
     with logger.disabled(disable=not verbose):
         return _repair_impl(

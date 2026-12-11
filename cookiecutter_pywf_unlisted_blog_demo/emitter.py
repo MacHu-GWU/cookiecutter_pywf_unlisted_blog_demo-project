@@ -1,12 +1,14 @@
 # -*- coding: utf-8 -*-
 
 """
-博客文档 emitter — parser 的逆操作.
+Blog document emitter — the inverse of the parser.
 
-三个公开函数: :func:`emit_group`, :func:`emit_subgroup`, :func:`emit_blog`,
-输入对应的 Doc 模型, 输出 markdown 字符串 (全文回写).
+Three public functions, :func:`emit_group`, :func:`emit_subgroup` and
+:func:`emit_blog`, take the matching Doc model and return a markdown string (the
+full file, for write-back).
 
-模板上下文统一通过 frozen dataclass 传入, 模板中以 ``data.<field>`` 访问.
+The template context is always passed as a frozen dataclass and accessed in the
+template as ``data.<field>``.
 """
 
 from __future__ import annotations
@@ -42,16 +44,17 @@ _BLOG_TEMPLATE = _env.get_template("blog.jinja")
 
 
 # ============================================================================
-# Render data — 模板上下文 dataclass
+# Render data — template context dataclasses
 # ============================================================================
-# 为什么用 frozen dataclass: 模板上下文一旦构建就不应被修改. frozen=True
-# 阻止意外赋值, 也让代码审查时一眼看出数据在模板渲染前已定型.
+# Why frozen dataclasses: once built, a template context must not change.
+# frozen=True blocks accidental assignment and makes it obvious in review that
+# the data is final before the template renders.
 # ============================================================================
 
 
 @dataclasses.dataclass(frozen=True)
 class GroupRenderData:
-    """Group 模板上下文."""
+    """Template context for a Group."""
 
     # fmt: off
     h1: str
@@ -61,7 +64,7 @@ class GroupRenderData:
 
 @dataclasses.dataclass(frozen=True)
 class SubGroupRenderData:
-    """SubGroup 模板上下文."""
+    """Template context for a SubGroup."""
 
     # fmt: off
     frontmatter_delimiter: str
@@ -77,7 +80,7 @@ class SubGroupRenderData:
 
 @dataclasses.dataclass(frozen=True)
 class BlogRenderData:
-    """Blog 模板上下文."""
+    """Template context for a Blog."""
 
     # fmt: off
     frontmatter_delimiter: str
@@ -90,24 +93,24 @@ class BlogRenderData:
 
 
 # ============================================================================
-# 内部: quote block 构建
+# Internal: building the quote block
 # ============================================================================
 
 
 def _format_link(link: Link) -> str:
-    """格式化 Markdown 链接: ``[title](url)``."""
+    """Format a Markdown link: ``[title](url)``."""
     return LINK_FORMAT.format(title=link.title, url=link.url)
 
 
 def _format_quote_line(key: PropertyKeyEnum, value: str) -> str:
-    """格式化 blockquote 属性行: ``> - **key**: value``."""
+    """Format a blockquote property line: ``> - **key**: value``."""
     return QUOTE_FIELD_FORMAT.format(key=key.value, value=value)
 
 
 def _build_quote_block(prop: SubGroupProperty | BlogProperty) -> str:
-    """从 SubGroupProperty 或 BlogProperty 构建 blockquote 文本 (仅 VALID 字段).
+    """Build the blockquote text from a SubGroupProperty or BlogProperty (VALID fields only).
 
-    字段顺序: 主题 → 作者 (仅 Blog) → 更新时间 → 本文链接.
+    Field order: 主题 → 作者 (Blog only) → 更新时间 → 本文链接.
     """
     lines: list[str] = []
     if prop.topic.is_valid:
@@ -129,14 +132,14 @@ def _build_quote_block(prop: SubGroupProperty | BlogProperty) -> str:
 
 
 # ============================================================================
-# 公开 API
+# Public API
 # ============================================================================
 
 
 def emit_group(doc: GroupDoc) -> str:
-    """将 GroupDoc 输出为 markdown 字符串.
+    """Emit a GroupDoc as a markdown string.
 
-    Group 无 metadata, 仅 H1 + body.
+    A Group has no metadata, only an H1 and a body.
     """
     data = GroupRenderData(
         h1=doc.prop.h1.value or "",
@@ -149,11 +152,11 @@ def emit_group(doc: GroupDoc) -> str:
 
 
 def emit_subgroup(doc: SubGroupDoc) -> str:
-    """将 SubGroupDoc 输出为 markdown 字符串.
+    """Emit a SubGroupDoc as a markdown string.
 
-    包含 frontmatter, H1, blockquote, body, TOC.
+    Includes the frontmatter, H1, blockquote, body, and TOC.
     """
-    # toc: None 表示不渲染 TOC section, [] 表示渲染标题但无条目
+    # toc: None means no TOC section is rendered; [] renders the heading with no entries
     toc: list[Link] | None = None
     if doc.prop.toc.is_valid:
         toc = doc.prop.toc.value
@@ -175,9 +178,9 @@ def emit_subgroup(doc: SubGroupDoc) -> str:
 
 
 def emit_blog(doc: BlogDoc) -> str:
-    """将 BlogDoc 输出为 markdown 字符串.
+    """Emit a BlogDoc as a markdown string.
 
-    包含 frontmatter, H1, blockquote, body.
+    Includes the frontmatter, H1, blockquote, and body.
     """
     data = BlogRenderData(
         frontmatter_delimiter=FRONTMATTER_DELIMITER,

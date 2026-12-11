@@ -1,29 +1,39 @@
 # -*- coding: utf-8 -*-
 
 """
-博客发布管线: 把 ``tmp/blogs/`` 的本地产物同步到 Cloudflare R2 (走 S3 协议).
+Blog publishing pipeline: sync the local build output in ``tmp/blogs/`` to
+Cloudflare R2 (over the S3 protocol).
 
-输入: :attr:`cookiecutter_pywf_unlisted_blog_demo.paths.PathEnum.dir_tmp_blogs` 下由 :mod:`.builder`
-渲染好的 ``<blog_id>/index.html`` 加同目录图片副本. 整个目录结构一比一对应
-R2 bucket 的 ``<prefix>/`` 前缀.
+Input: the ``<blog_id>/index.html`` files rendered by :mod:`.builder` under
+:attr:`cookiecutter_pywf_unlisted_blog_demo.paths.PathEnum.dir_tmp_blogs`, plus
+the image copies next to them. The directory tree maps one to one onto the
+``<prefix>/`` prefix of the R2 bucket.
 
-输出: 对 R2 bucket 的一连串 ``PutObject`` 调用. :func:`publish_all_blogs`
-**只上传**, 不删除任何 R2 对象; 删除孤儿走独立的 :func:`delete_r2_orphans`.
+Output: a series of ``PutObject`` calls against the R2 bucket.
+:func:`publish_all_blogs` **only uploads** and never deletes an R2 object;
+deleting orphans is the separate :func:`delete_r2_orphans`.
 
-设计与约束 (与 ``docs/blog-publishing-system-design.md`` 第 9, 11 节对齐):
+Design and constraints (see ``docs/source/04-Design``):
 
-- ``real_run`` 语义: 默认 ``False`` 表示 dry-run (只汇报不动手). 想真上传/真删
-  必须显式传 ``real_run=True``. 这跟设计文档"危险动作必须显式 opt-in"对齐.
-- 上传幂等: 已经在 R2 上且 MD5 与本地一致的对象跳过, 节省 PUT 请求与时间.
-  比较方式是本地文件 MD5 与 R2 对象 ETag (单段上传时 ETag 就是 MD5 hex).
-- ``put_object`` API 永远走单段上传 (不像 ``upload_file`` 会按 8 MB 阈值切片),
-  因此 ETag 必然等于 file MD5. 我们的文件远 < multipart 阈值, 但仍然在传上去
-  之前显式检查文件大小, 超过 ``_MAX_OBJECT_BYTES`` 直接 fail-fast.
-- 上传时同时传 ``ContentMD5`` header, 让 R2 服务端校验请求体完整性, 校验失败
-  会被服务端拒, 等于多一道闸防止网络损坏.
-- ``Content-Type`` 显式设置: ``.html`` → ``text/html``, 图片按扩展名映射;
-  其他扩展名走 :mod:`mimetypes` 的猜测, 兜底 ``application/octet-stream``.
-- 上传顺序按 key 字母序, 让两次相同输入的 PublishReport 完全一致, 方便 diff.
+- ``real_run`` semantics: the default ``False`` means dry-run (report only, touch
+  nothing). A real upload or delete requires an explicit ``real_run=True``:
+  dangerous actions are always opt-in.
+- Idempotent upload: an object already on R2 whose MD5 matches the local file
+  is skipped, saving PUT requests and time. The comparison is local file MD5
+  against the R2 object ETag (for a single-part upload the ETag is the MD5 hex).
+- The ``put_object`` API always does a single-part upload (unlike
+  ``upload_file``, which splits at an 8 MB threshold), so the ETag always equals
+  the file MD5. Our files are far below the multipart threshold, but the file
+  size is still checked before upload, and anything over ``_MAX_OBJECT_BYTES``
+  fails fast.
+- Each upload also sends the ``ContentMD5`` header, so R2 verifies the request
+  body server side and rejects a mismatch: one more guard against network
+  corruption.
+- ``Content-Type`` is set explicitly: ``.html`` → ``text/html``, images by
+  extension; other extensions use the :mod:`mimetypes` guess, falling back to
+  ``application/octet-stream``.
+- Uploads run in key alphabetical order, so two runs on the same input produce
+  identical PublishReports, which makes them easy to diff.
 """
 
 from __future__ import annotations
@@ -43,9 +53,11 @@ if T.TYPE_CHECKING:  # pragma: no cover
     from mypy_boto3_s3.client import S3Client
 
 
-# Publisher 接受的扩展名: 跟 :data:`cookiecutter_pywf_unlisted_blog_demo.constants.ALLOWED_PUBLIC_FILE_EXTS`
-# 一致. 任何不在白名单内的文件 (例如 ``.DS_Store`` / ``Thumbs.db`` / 临时文件)
-# 一律不上传, 即使误进了 ``tmp/blogs/`` 也不会污染 R2.
+# Extensions the publisher accepts: same as
+# :data:`cookiecutter_pywf_unlisted_blog_demo.constants.ALLOWED_PUBLIC_FILE_EXTS`.
+# Any file outside the allowlist (e.g. ``.DS_Store`` / ``Thumbs.db`` / temp files)
+# is never uploaded, so even if it lands in ``tmp/blogs/`` by mistake it cannot
+# pollute R2.
 _ALLOWED_OBJECT_EXTS = ALLOWED_PUBLIC_FILE_EXTS
 
 
@@ -62,8 +74,9 @@ _EXPLICIT_CONTENT_TYPES: dict[str, str] = {
     ".svg": "image/svg+xml",
 }
 
-# 单段 PutObject 的硬上限. AWS / R2 实际允许 5 GB, 但博客场景任何 > 5 MB 的对象
-# 都是异常信号 (没压缩的图 / 误塞视频). 直接 fail-fast 让作者去看为什么.
+# Hard limit for a single-part PutObject. AWS / R2 actually allow 5 GB, but in a
+# blog any object > 5 MB is a red flag (an uncompressed image, a stray video).
+# Fail fast so the author looks into why.
 _MAX_OBJECT_BYTES = 5 * 1024 * 1024
 
 
@@ -83,30 +96,32 @@ def _md5_hex(data: bytes) -> str:
     return hashlib.md5(data).hexdigest()
 
 
-# 三种动作: 远端不存在 → 新建; 远端 ETag 不匹配 → 更新; 匹配 → 跳过 (在
-# SkippedObject 里另算). 用 str 而不是 Enum 是为了让 JSON 报告里直接出字符串,
-# 上游 / AI 不用再 import 枚举.
+# Three actions: missing remotely → create; remote ETag differs → update;
+# matches → skip (counted separately in SkippedObject). Plain str instead of an
+# Enum so JSON reports contain strings directly and callers / AI need not import
+# an enum.
 PUBLISH_ACTION_CREATE = "create"
 PUBLISH_ACTION_UPDATE = "update"
 
 
 @dataclasses.dataclass(frozen=True)
 class PublishedObject:
-    """一次成功 (或 dry-run 时"将上传") 的本地路径 + 远端 key + 公开 URL 对照."""
+    """Local path, remote key and public URL of one successful upload (or, in
+    dry-run, one that would be uploaded)."""
 
     # fmt: off
     local_path: Path
     s3_key: str
-    s3_url: str  # 完整公开 URL, 形如 https://<domain>/<s3_key>
+    s3_url: str  # full public URL, like https://<domain>/<s3_key>
     size: int
     content_type: str
-    action: str  # PUBLISH_ACTION_CREATE 或 PUBLISH_ACTION_UPDATE
+    action: str  # PUBLISH_ACTION_CREATE or PUBLISH_ACTION_UPDATE
     # fmt: on
 
 
 @dataclasses.dataclass(frozen=True)
 class SkippedObject:
-    """因为远端已存在且 MD5 一致而跳过的对象."""
+    """An object skipped because it already exists remotely with the same MD5."""
 
     # fmt: off
     local_path: Path
@@ -118,7 +133,7 @@ class SkippedObject:
 
 @dataclasses.dataclass(frozen=True)
 class PublishReport:
-    """:func:`publish_all_blogs` 的返回值, 给 CLI / 测试做汇报和断言用."""
+    """Return value of :func:`publish_all_blogs`, for CLI reporting and test assertions."""
 
     # fmt: off
     bucket: str
@@ -131,7 +146,7 @@ class PublishReport:
 
 @dataclasses.dataclass(frozen=True)
 class DeleteReport:
-    """:func:`delete_r2_orphans` 的返回值."""
+    """Return value of :func:`delete_r2_orphans`."""
 
     # fmt: off
     bucket: str
@@ -144,18 +159,22 @@ class DeleteReport:
 
 def _iter_local_files(dir_built: Path) -> T.Iterator[Path]:
     """
-    列出 ``dir_built`` 下"应当上传"的文件, 排序后 yield.
+    Yield, in sorted order, the files under ``dir_built`` that should be uploaded.
 
-    **严格过滤**, 两层不变式:
+    **Strict filtering**, two invariants:
 
-    1. **目录布局** — 只接受 ``dir_built/<blog_id>/<filename>`` 恰好两层:
+    1. **Directory layout** — only exactly two levels,
+       ``dir_built/<blog_id>/<filename>``, are accepted:
 
-       - 直接放在 ``dir_built/`` 根下的文件 (典型例子 ``.DS_Store``) → 忽略.
-       - ``<blog_id>/`` 内再嵌套的子目录 → 忽略 (当前产物模型没有, 出现就是异常).
+       - Files directly under the ``dir_built/`` root (typically ``.DS_Store``)
+         → ignored.
+       - Subdirectories nested inside ``<blog_id>/`` → ignored (the current
+         output model has none; one appearing is an anomaly).
 
-    2. **扩展名白名单** — 后缀 (大小写不敏感) 必须在 :data:`_ALLOWED_OBJECT_EXTS`
-       内. 即使路径在 ``<blog_id>/`` 下, 后缀不对的 (``.DS_Store`` 在子目录里
-       也一样) 全部被挡掉. 这避免任何 platform 杂项 / 临时文件意外上线.
+    2. **Extension allowlist** — the suffix (case-insensitive) must be in
+       :data:`_ALLOWED_OBJECT_EXTS`. Even under ``<blog_id>/``, a file with the
+       wrong suffix (``.DS_Store`` in a subdirectory included) is blocked. This
+       keeps platform clutter and temp files from ever going live.
     """
     for blog_dir in sorted(p for p in dir_built.iterdir() if p.is_dir()):
         for entry in sorted(blog_dir.iterdir()):
@@ -169,7 +188,7 @@ def _build_s3_key(local_path: Path, dir_built: Path, prefix: str) -> str:
 
 
 def _key_to_url(domain: str, key: str) -> str:
-    """把 R2 bucket key 拼成对外公开 URL (供日志 / 报告打印用)."""
+    """Turn an R2 bucket key into its public URL (for logs and reports)."""
     return f"https://{domain.strip('/')}/{key.lstrip('/')}"
 
 
@@ -179,15 +198,16 @@ def _fetch_remote_etag_map(
     prefix: str,
 ) -> dict[str, str]:
     """
-    一次性拉 ``<bucket>/<prefix>/`` 下所有对象的 key + ETag (去引号), 构成
-    ``{key: etag}`` 映射.
+    Fetch the key and ETag (quotes stripped) of every object under
+    ``<bucket>/<prefix>/`` in one pass, as a ``{key: etag}`` map.
 
-    用 ListObjectsV2 (paginator 透明处理 1000/页分页), 比逐 key ``HeadObject``
-    省 N-1 次往返. 几百对象规模下从"几十秒"降到"亚秒". ETag 这一段元数据
-    ListObjectsV2 默认就返, 不用额外 metadata 参数.
+    Uses ListObjectsV2 (the paginator handles the 1000-per-page paging), which
+    saves N-1 round trips over a ``HeadObject`` per key: for a few hundred
+    objects, tens of seconds become sub-second. ListObjectsV2 returns the ETag
+    by default, so no extra metadata parameter is needed.
 
-    注: ``<prefix>/`` 末尾的 ``/`` 是必需的, 否则会匹配到兄弟前缀
-    (例如 ``<prefix>-backup/``).
+    Note: the trailing ``/`` in ``<prefix>/`` is required, otherwise sibling
+    prefixes (e.g. ``<prefix>-backup/``) would match too.
     """
     result: dict[str, str] = {}
     paginator = s3_client.get_paginator("list_objects_v2")
@@ -217,30 +237,41 @@ def publish_all_blogs(
     verbose: bool = False,
 ) -> PublishReport:
     """
-    把 ``dir_built`` 下所有文件同步到 ``s3://<bucket>/<prefix>/``.
+    Sync every file under ``dir_built`` to ``s3://<bucket>/<prefix>/``.
 
-    工作流:
+    Workflow:
 
-    1. 递归扫 ``dir_built`` 下所有文件, key 按 ``<prefix>/<相对路径>`` 拼.
-    2. 一次 ListObjectsV2 拉远端所有 ETag, 后续比对走内存查表, 不发 HEAD.
-    3. 远端 ETag 命中本地 MD5 → skipped; 不存在 → create; 不匹配 → update.
-    4. 若 ``real_run=True``, create/update 走 PutObject (带 ``Content-Type`` 和
-       ``ContentMD5``). 若 ``real_run=False`` (默认), 不发任何写请求.
+    1. Scan the files under ``dir_built``; each key is
+       ``<prefix>/<relative path>``.
+    2. Fetch all remote ETags with one ListObjectsV2 call; comparisons are then
+       in-memory lookups, with no HEAD requests.
+    3. Remote ETag equals local MD5 → skipped; missing → create; differs →
+       update.
+    4. With ``real_run=True``, create/update go through PutObject (with
+       ``Content-Type`` and ``ContentMD5``). With ``real_run=False`` (the
+       default), no write request is sent.
 
-    本函数**不删除** R2 上的任何对象 — 删除走 :func:`delete_r2_orphans`.
+    This function **never deletes** an R2 object — use
+    :func:`delete_r2_orphans` for that.
 
-    :param s3_client: 一个已经鉴权的 boto3 S3 client.
-    :param bucket: R2 bucket 名, 例如 ``ubdemo-seed-bucket``.
-    :param prefix: bucket 内的前缀. 两端的 ``/`` 都会被剥掉.
-    :param domain: 公开域名, e.g. ``ubdemo-blogs.example.com``.
-        仅用于日志和报告里展示完整 URL, 不影响实际上传位置.
-    :param dir_built: 本地产物根目录, 默认 :attr:`PathEnum.dir_tmp_blogs`.
-    :param real_run: 默认 ``False`` 即 dry-run. ``True`` 才真上传.
-    :param verbose: 默认 ``False`` 静默. ``True`` 时逐文件打印中间过程.
+    :param s3_client: an authenticated boto3 S3 client.
+    :param bucket: R2 bucket name, e.g. ``ubdemo-seed-bucket``.
+    :param prefix: prefix inside the bucket. Leading and trailing ``/`` are
+        stripped.
+    :param domain: public domain, e.g. ``ubdemo-blogs.example.com``. Only used
+        to show full URLs in logs and reports; it does not affect where objects
+        are uploaded.
+    :param dir_built: local build output root, defaults to
+        :attr:`PathEnum.dir_tmp_blogs`.
+    :param real_run: defaults to ``False``, i.e. dry-run. Only ``True`` uploads.
+    :param verbose: defaults to ``False`` (silent). ``True`` logs progress per
+        file.
 
     :returns: :class:`PublishReport`.
 
-    :raises FileNotFoundError / NotADirectoryError / ValueError: 见上.
+    :raises FileNotFoundError: ``dir_built`` does not exist.
+    :raises NotADirectoryError: ``dir_built`` is not a directory.
+    :raises ValueError: a file exceeds the single-part upload size limit.
     """
     with logger.disabled(disable=not verbose):
         return _publish_all_blogs_impl(
@@ -254,7 +285,7 @@ def publish_all_blogs(
 
 
 def _validate_file_size(local_path: Path, size: int) -> None:
-    """单文件大小检查. 超过阈值立即 fail-fast."""
+    """Check one file's size and fail fast if it exceeds the limit."""
     if size > _MAX_OBJECT_BYTES:
         raise ValueError(
             f"object too large for single-part PUT: {local_path} "
@@ -274,10 +305,10 @@ def _sync_one_file(
     bucket: str,
     real_run: bool,
 ) -> SkippedObject | PublishedObject:
-    """对比本地文件与远端 ETag, 决定 skip / create / update.
+    """Compare a local file with its remote ETag and decide skip / create / update.
 
-    ``real_run=True`` 且非 skip 时执行 PutObject.
-    返回 SkippedObject (ETag 命中) 或 PublishedObject (新建/更新).
+    Runs PutObject when ``real_run=True`` and the file is not skipped.
+    Returns a SkippedObject (ETag match) or a PublishedObject (create/update).
     """
     size = local_path.stat().st_size
     _validate_file_size(local_path, size)
@@ -290,7 +321,7 @@ def _sync_one_file(
 
     remote_etag = remote_etags.get(key)
 
-    # ETag 命中 → skip
+    # ETag match → skip
     if remote_etag == local_md5_hex:
         logger.info(f"  🔵 {url}  (skip, etag match)")
         return SkippedObject(
@@ -378,16 +409,17 @@ def _publish_all_blogs_impl(
     )
 
 
-# 检测本地"build 是否真的跑过": 至少有一个 <blog_id>/index.html. 0 个 → 拒绝.
+# Detect whether a build really ran locally: at least one <blog_id>/index.html.
+# Zero → refuse.
 def _count_local_index_html(dir_built: Path) -> int:
     return sum(1 for _ in dir_built.rglob("index.html"))
 
 
 class BuildArtifactsMissingError(RuntimeError):
-    """``delete_r2_orphans`` 检测到本地无任何 ``index.html`` 时抛.
+    """Raised by ``delete_r2_orphans`` when no local ``index.html`` exists.
 
-    分离一个类是为了让 CLI 在 ``except`` 时能特别醒目地打印 (emoji + 文字)
-    而不是当普通 ``RuntimeError`` 处理.
+    A separate class lets the CLI catch it and print a prominent message
+    (emoji + text) instead of treating it as a plain ``RuntimeError``.
     """
 
 
@@ -396,8 +428,9 @@ def _list_remote_keys(
     bucket: str,
     prefix: str,
 ) -> list[str]:
-    """分页列出 ``<bucket>/<prefix>/`` 下所有 key. ``<prefix>/`` 末尾的斜杠是
-    必需的, 否则会匹配到 ``<prefix>-backup/`` 这种兄弟前缀."""
+    """List every key under ``<bucket>/<prefix>/``, page by page. The trailing
+    slash in ``<prefix>/`` is required, otherwise sibling prefixes such as
+    ``<prefix>-backup/`` would match too."""
     paginator = s3_client.get_paginator("list_objects_v2")
     keys: list[str] = []
     for page in paginator.paginate(Bucket=bucket, Prefix=f"{prefix}/"):
@@ -416,23 +449,28 @@ def delete_r2_orphans(
     verbose: bool = False,
 ) -> DeleteReport:
     """
-    比对 ``dir_built`` 与远端 ``s3://<bucket>/<prefix>/``, 把远端有 / 本地没有
-    的对象列为孤儿; ``real_run=True`` 时批量删除.
+    Compare ``dir_built`` with the remote ``s3://<bucket>/<prefix>/``, list
+    objects that exist remotely but not locally as orphans, and delete them in
+    batches when ``real_run=True``.
 
-    **安全护栏**: 本地 0 个 ``index.html`` → 抛 :class:`BuildArtifactsMissingError`,
-    挡掉"build 没跑过 / 工作区被清空"导致误删整个 bucket 的事故.
+    **Safety guard**: zero local ``index.html`` files → raise
+    :class:`BuildArtifactsMissingError`, preventing the accident of wiping the
+    whole bucket because the build never ran or the workspace was cleared.
 
-    :param s3_client: 一个已经鉴权的 boto3 S3 client.
-    :param bucket: R2 bucket 名.
-    :param prefix: bucket 内的前缀.
-    :param domain: 公开域名, 仅用于日志打印完整 URL.
-    :param dir_built: 本地产物根目录, 默认 :attr:`PathEnum.dir_tmp_blogs`.
-    :param real_run: 默认 False 即 dry-run. True 才真删.
-    :param verbose: 默认 False 静默. True 时逐 key 打印.
+    :param s3_client: an authenticated boto3 S3 client.
+    :param bucket: R2 bucket name.
+    :param prefix: prefix inside the bucket.
+    :param domain: public domain, only used to log full URLs.
+    :param dir_built: local build output root, defaults to
+        :attr:`PathEnum.dir_tmp_blogs`.
+    :param real_run: defaults to False, i.e. dry-run. Only True deletes.
+    :param verbose: defaults to False (silent). True logs each key.
 
     :returns: :class:`DeleteReport`.
 
-    :raises FileNotFoundError / NotADirectoryError / BuildArtifactsMissingError: 见上.
+    :raises FileNotFoundError: ``dir_built`` does not exist.
+    :raises NotADirectoryError: ``dir_built`` is not a directory.
+    :raises BuildArtifactsMissingError: no ``index.html`` under ``dir_built``.
     """
     with logger.disabled(disable=not verbose):
         return _delete_r2_orphans_impl(

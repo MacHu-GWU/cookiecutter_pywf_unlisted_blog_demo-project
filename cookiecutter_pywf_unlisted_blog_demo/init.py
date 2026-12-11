@@ -1,10 +1,11 @@
 # -*- coding: utf-8 -*-
 
 """
-初始化 Group / SubGroup / Blog 目录的 README.md.
+Initialize the README.md of a Group / SubGroup / Blog directory.
 
-三个公开函数参数均为必选值, 不涉及环境变量或路径解析;
-CLI 层负责 env var 回退和路径归一化后再调用本模块.
+All parameters of the three public functions are required; this module does no
+environment variable lookup or path resolution. The CLI layer handles env var
+fallbacks and path normalization before calling it.
 """
 
 from __future__ import annotations
@@ -31,7 +32,7 @@ from .utils import new_blog_id
 
 
 def _valid_field(value):
-    """快捷构造一个 VALID DocField."""
+    """Shortcut to build a VALID DocField."""
     return DocField(status=FieldStatusEnum.VALID, raw=str(value), value=value)
 
 
@@ -46,12 +47,12 @@ def _valid_link_field(url: str) -> DocField[Link]:
 
 def init_group(dir_path: Path, h1: str) -> Path:
     """
-    在 ``dir_path`` 下创建 Group README.md.
+    Create a Group README.md under ``dir_path``.
 
-    :param dir_path: 目标目录 (会自动 mkdir).
-    :param h1: H1 标题.
-    :returns: 写入的 README.md 路径.
-    :raises FileExistsError: README.md 已存在.
+    :param dir_path: target directory (created if missing).
+    :param h1: H1 title.
+    :returns: path of the README.md written.
+    :raises FileExistsError: if README.md already exists.
     """
     readme = dir_path / "README.md"
     if readme.exists():
@@ -72,16 +73,16 @@ def init_subgroup(
     prefix: str,
 ) -> Path:
     """
-    在 ``dir_path`` 下创建 SubGroup README.md.
+    Create a SubGroup README.md under ``dir_path``.
 
-    自动生成 ``blog_id``, 拼接 ``本文链接``, ``更新时间`` 设为当天.
+    Generates a ``blog_id``, builds the ``本文链接``, and sets ``更新时间`` to today.
 
-    :param dir_path: 目标目录 (会自动 mkdir).
-    :param h1: H1 标题.
-    :param domain: R2 公开域名.
+    :param dir_path: target directory (created if missing).
+    :param h1: H1 title.
+    :param domain: public R2 domain.
     :param prefix: R2 prefix.
-    :returns: 写入的 README.md 路径.
-    :raises FileExistsError: README.md 已存在.
+    :returns: path of the README.md written.
+    :raises FileExistsError: if README.md already exists.
     """
     readme = dir_path / "README.md"
     if readme.exists():
@@ -111,17 +112,17 @@ def init_blog(
     author: str,
 ) -> Path:
     """
-    在 ``dir_path`` 下创建 Blog README.md.
+    Create a Blog README.md under ``dir_path``.
 
-    自动生成 ``blog_id``, 拼接 ``本文链接``, ``更新时间`` 设为当天.
+    Generates a ``blog_id``, builds the ``本文链接``, and sets ``更新时间`` to today.
 
-    :param dir_path: 目标目录 (会自动 mkdir).
-    :param h1: H1 标题.
-    :param domain: R2 公开域名.
+    :param dir_path: target directory (created if missing).
+    :param h1: H1 title.
+    :param domain: public R2 domain.
     :param prefix: R2 prefix.
-    :param author: 作者名.
-    :returns: 写入的 README.md 路径.
-    :raises FileExistsError: README.md 已存在.
+    :param author: author name.
+    :returns: path of the README.md written.
+    :raises FileExistsError: if README.md already exists.
     """
     readme = dir_path / "README.md"
     if readme.exists():

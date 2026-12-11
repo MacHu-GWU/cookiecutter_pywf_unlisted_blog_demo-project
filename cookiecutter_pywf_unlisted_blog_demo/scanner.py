@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 
 """
-Scanner v2 — 扫描 ``blogs/`` 目录, 列出 Group / SubGroup / Blog.
+Scanner v2: scan the ``blogs/`` directory and list Group / SubGroup / Blog.
 
-底层 API: :func:`list_groups`, :func:`list_subgroups`, :func:`list_blogs`.
+Low-level API: :func:`list_groups`, :func:`list_subgroups`, :func:`list_blogs`.
 """
 
 from __future__ import annotations
@@ -23,54 +23,55 @@ from .parser import parse_group
 from .parser import parse_subgroup
 from .paths import path_enum
 
-# 合法文件夹名: A-Z a-z 0-9 dash, 不允许其他特殊符号.
+# Valid folder name: A-Z a-z 0-9 and dash; no other special characters.
 _VALID_FOLDER_NAME_RE = re.compile(r"^[A-Za-z0-9-]+$")
 
-# Blog 文件夹名: 必须以数字开头, 其余同上.
+# Blog folder name: must start with a digit; otherwise same as above.
 _VALID_BLOG_FOLDER_NAME_RE = re.compile(r"^[0-9][A-Za-z0-9-]*$")
 
 
 # ============================================================================
-# 内部工具
+# Internal helpers
 # ============================================================================
 def is_valid_group_folder_name(name: str) -> bool:
-    """非隐藏目录且文件夹名合规 (``[A-Za-z0-9-]+``)."""
+    """Not hidden, and the folder name matches ``[A-Za-z0-9-]+``."""
     return (name.startswith(".") is False) and (
         _VALID_FOLDER_NAME_RE.match(name) is not None
     )
 
 
 def is_valid_group_dir(p: Path) -> bool:
-    """非隐藏目录且文件夹名合规 (``[A-Za-z0-9-]+``)."""
+    """A non-hidden directory whose name matches ``[A-Za-z0-9-]+``."""
     return p.is_dir() and is_valid_group_folder_name(p.name)
 
 
 def is_valid_blog_folder_name(name: str) -> bool:
-    """Blog 文件夹名合规: 数字开头, 其余 ``[A-Za-z0-9-]``."""
+    """Valid blog folder name: starts with a digit, the rest is ``[A-Za-z0-9-]``."""
     return _VALID_BLOG_FOLDER_NAME_RE.match(name) is not None
 
 
 def is_valid_blog_dir(p: Path) -> bool:
-    """Blog 目录: 是目录且文件夹名以数字开头."""
+    """Blog directory: a directory whose name starts with a digit."""
     return p.is_dir() and is_valid_blog_folder_name(p.name)
 
 
 def is_valid_h1(h1: str) -> bool:
     """
-    校验 H1 标题是否合规.
+    Check whether an H1 title is valid.
 
-    当前版本永远返回 True (宽松模式).
+    Currently always returns True (lenient mode).
 
-    **Why:** H1 内容是中英文混合的自由文本, 目前尚未确定需要禁止哪些字符
-    或格式. 保留此函数是为了给 ``list_subgroups`` / ``list_blogs`` 的
-    ``valid_only`` 过滤提供挂钩点. 一旦未来收紧规则 (例如限制长度或禁止
-    特殊符号), 只需修改此函数, 上游调用方无需变动.
+    **Why:** the H1 is free text mixing Chinese and English, and it is not yet
+    decided which characters or formats to forbid. The function exists as a
+    hook for the ``valid_only`` filter of ``list_subgroups`` / ``list_blogs``.
+    If the rules are tightened later (for example a length limit or banned
+    symbols), only this function changes; callers stay the same.
     """
     return True
 
 
 def all_doc_field_valid(doc: BaseModel) -> bool:
-    """递归检查 doc 中所有 DocField 是否均为 VALID."""
+    """Recursively check that every DocField in ``doc`` is VALID."""
     for field_name in type(doc).model_fields:
         value = getattr(doc, field_name)
         if isinstance(value, DocField):
@@ -83,10 +84,10 @@ def all_doc_field_valid(doc: BaseModel) -> bool:
 
 
 def collect_doc_problems(doc: BaseModel) -> list[str]:
-    """从 Doc 模型中收集所有非 VALID 字段, 返回人类可读的问题列表.
+    """Collect every non-VALID field of a Doc model as human-readable problems.
 
-    是 :func:`all_doc_field_valid` 的详细版: 后者只返回 bool,
-    本函数列出每个有问题字段的路径和原因.
+    The detailed version of :func:`all_doc_field_valid`: that one returns only
+    a bool, this one lists the path and reason of each bad field.
     """
     problems: list[str] = []
     _collect_problems_recursive(doc, "", problems)
@@ -112,12 +113,12 @@ def _collect_problems_recursive(
 
 
 # ============================================================================
-# 数据模型 — list_groups
+# Data models: list_groups
 # ============================================================================
 
 
 class Group(BaseModel):
-    """单个 Group 的扫描结果."""
+    """Scan result of one Group."""
 
     # fmt: off
     path: str
@@ -130,7 +131,7 @@ class Group(BaseModel):
 
 
 class ListGroupResult(BaseModel):
-    """list_groups 的返回值."""
+    """Return value of list_groups."""
 
     # fmt: off
     groups: list[Group]
@@ -142,12 +143,12 @@ class ListGroupResult(BaseModel):
 
 
 # ============================================================================
-# 数据模型 — list_subgroups
+# Data models: list_subgroups
 # ============================================================================
 
 
 class SubGroup(BaseModel):
-    """单个 SubGroup 的扫描结果."""
+    """Scan result of one SubGroup."""
 
     # fmt: off
     path: str
@@ -171,7 +172,7 @@ class SubGroup(BaseModel):
 
 
 class ListSubGroupResultGroup(BaseModel):
-    """list_subgroups 结果中的一个 Group 及其下属 SubGroup."""
+    """One Group and its SubGroups in a list_subgroups result."""
 
     # fmt: off
     group: Group
@@ -180,14 +181,14 @@ class ListSubGroupResultGroup(BaseModel):
 
 
 class ListSubGroupResult(BaseModel):
-    """list_subgroups 的返回值."""
+    """Return value of list_subgroups."""
 
     # fmt: off
     groups: list[ListSubGroupResultGroup]
     # fmt: on
 
     def flatten(self) -> list[tuple[Group, SubGroup]]:
-        """展平为 ``(group, subgroup)`` 列表, 避免双层循环."""
+        """Flatten into a list of ``(group, subgroup)`` to avoid a nested loop."""
         pairs: list[tuple[Group, SubGroup]] = []
         for g in self.groups:
             for sg in g.subgroups:
@@ -202,12 +203,12 @@ class ListSubGroupResult(BaseModel):
 
 
 # ============================================================================
-# 数据模型 — list_blogs
+# Data models: list_blogs
 # ============================================================================
 
 
 class Blog(BaseModel):
-    """单个 Blog 的扫描结果."""
+    """Scan result of one Blog."""
 
     # fmt: off
     path: str
@@ -235,7 +236,7 @@ class Blog(BaseModel):
 
 
 class ListBlogResultSubGroup(BaseModel):
-    """list_blogs 结果中的一个 SubGroup 及其下属 Blog."""
+    """One SubGroup and its Blogs in a list_blogs result."""
 
     # fmt: off
     subgroup: SubGroup
@@ -244,7 +245,7 @@ class ListBlogResultSubGroup(BaseModel):
 
 
 class ListBlogResultGroup(BaseModel):
-    """list_blogs 结果中的一个 Group 及其下属 SubGroup."""
+    """One Group and its SubGroups in a list_blogs result."""
 
     # fmt: off
     group: Group
@@ -253,14 +254,14 @@ class ListBlogResultGroup(BaseModel):
 
 
 class ListBlogResult(BaseModel):
-    """list_blogs 的返回值."""
+    """Return value of list_blogs."""
 
     # fmt: off
     groups: list[ListBlogResultGroup]
     # fmt: on
 
     def flatten(self) -> list[tuple[Group, SubGroup, Blog]]:
-        """展平为 ``(group, subgroup, blog)`` 列表, 避免三层循环."""
+        """Flatten into a list of ``(group, subgroup, blog)`` to avoid a triple loop."""
         triples: list[tuple[Group, SubGroup, Blog]] = []
         for g in self.groups:
             for sg in g.subgroups:
@@ -280,7 +281,7 @@ class ListBlogResult(BaseModel):
 
 
 # ============================================================================
-# 公开 API
+# Public API
 # ============================================================================
 
 
@@ -289,11 +290,12 @@ def list_groups(
     valid_only: bool = True,
 ) -> ListGroupResult:
     """
-    列出 ``blogs/`` 下的所有 Group.
+    List all Groups under ``blogs/``.
 
-    :param dir_blogs: 博客源目录, 默认 ``PathEnum.dir_blogs``.
-    :param valid_only: 为 True 时只返回 README.md 全部字段 VALID 的 Group;
-        为 False 时返回所有目录, README.md 不存在或 parse 失败则 doc 全部 MISSING.
+    :param dir_blogs: blog source directory, defaults to ``PathEnum.dir_blogs``.
+    :param valid_only: if True, return only Groups whose README.md fields are
+        all VALID; if False, return every directory, and a missing or
+        unparsable README.md gives a doc with all fields MISSING.
     """
     dir_blogs = (dir_blogs or path_enum.dir_blogs).resolve()
     if not dir_blogs.is_dir():
@@ -324,13 +326,14 @@ def list_subgroups(
     groups: list[str] | None = None,
 ) -> ListSubGroupResult:
     """
-    列出 ``blogs/`` 下所有 SubGroup, 按 Group 分组.
+    List all SubGroups under ``blogs/``, grouped by Group.
 
-    :param dir_blogs: 博客源目录, 默认 ``PathEnum.dir_blogs``.
-    :param valid_only: 为 True 时只返回 README.md 全部字段 VALID 的 SubGroup;
-        为 False 时返回所有目录, README.md 不存在或 parse 失败则 doc 全部 MISSING.
-    :param groups: 按 :class:`Group.group_folder_name` 文件夹名过滤; None 表示不过滤.
-        例: ``["by-major", "by-role"]``.
+    :param dir_blogs: blog source directory, defaults to ``PathEnum.dir_blogs``.
+    :param valid_only: if True, return only SubGroups whose README.md fields
+        are all VALID; if False, return every directory, and a missing or
+        unparsable README.md gives a doc with all fields MISSING.
+    :param groups: filter by folder name (:class:`Group.group_folder_name`);
+        None means no filter. Example: ``["by-major", "by-role"]``.
     """
     dir_blogs = (dir_blogs or path_enum.dir_blogs).resolve()
     if not dir_blogs.is_dir():
@@ -381,20 +384,22 @@ def list_blogs(
     subgroups: list[str] | None = None,
 ) -> ListBlogResult:
     """
-    列出 ``blogs/`` 下所有 Blog, 按 Group / SubGroup 分组.
+    List all Blogs under ``blogs/``, grouped by Group / SubGroup.
 
-    :param dir_blogs: 博客源目录, 默认 ``PathEnum.dir_blogs``.
-    :param valid_only: 为 True 时只返回 README.md 全部字段 VALID 的 Blog;
-        为 False 时返回所有目录, README.md 不存在或 parse 失败则 doc 全部 MISSING.
-        只过滤 Blog 层级, Group 和 SubGroup 作为容器始终出现.
-    :param subgroups: 按 :class:`SubGroup.full_folder_name` 过滤; None 表示不过滤.
-        例: ``["by-major/applied-mathematics", "by-role/ai-engineer"]``.
+    :param dir_blogs: blog source directory, defaults to ``PathEnum.dir_blogs``.
+    :param valid_only: if True, return only Blogs whose README.md fields are
+        all VALID; if False, return every directory, and a missing or
+        unparsable README.md gives a doc with all fields MISSING.
+        Only the Blog level is filtered; Groups and SubGroups always appear
+        as containers.
+    :param subgroups: filter by :class:`SubGroup.full_folder_name`; None means
+        no filter. Example: ``["by-major/applied-mathematics", "by-role/ai-engineer"]``.
     """
     dir_blogs = (dir_blogs or path_enum.dir_blogs).resolve()
     if not dir_blogs.is_dir():
         return ListBlogResult(groups=[])
 
-    # 预处理 subgroups filter: 按 group_name 分桶
+    # Preprocess the subgroups filter: bucket by group_name
     sg_filter: dict[str, set[str]] | None = None
     if subgroups is not None:
         sg_filter = {}

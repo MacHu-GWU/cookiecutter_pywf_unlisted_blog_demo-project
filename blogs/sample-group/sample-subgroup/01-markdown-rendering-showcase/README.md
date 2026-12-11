@@ -7,7 +7,7 @@ blog_id: KiD5drreWe3gqKtd
 > - **主题**: 用一篇短文覆盖渲染器支持的所有 Markdown 特性, 构建之后打开就能目检排版.
 > - **作者**: UbdemoAuthor
 > - **更新时间**: 2026-11-29
-> - **本文链接**: [https://ubdemo-blogs.example.com/ubdemo-prefix/blogs/KiD5drreWe3gqKtd/index.html](https://ubdemo-blogs.example.com/ubdemo-prefix/blogs/KiD5drreWe3gqKtd/index.html)
+> - **本文链接**: [https://pub-ceaf5cb1f87b4ecc9f494bc860cdc58f.r2.dev/blogs/KiD5drreWe3gqKtd/index.html](https://pub-ceaf5cb1f87b4ecc9f494bc860cdc58f.r2.dev/blogs/KiD5drreWe3gqKtd/index.html)
 
 这是一篇示例文章. 它的目的只有一个: 把渲染器支持的特性都用一遍, 方便你在浏览器里检查构建结果. 文章顶部的目录只收录 H2 标题, 由渲染器自动生成.
 

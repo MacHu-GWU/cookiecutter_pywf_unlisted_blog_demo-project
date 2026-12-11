@@ -1,14 +1,15 @@
 # -*- coding: utf-8 -*-
 
 """
-共享的 logger, 只依赖标准库 :mod:`logging`.
+Shared logger, built on the standard library :mod:`logging` only.
 
-输出**重定向到 stderr**: CLI 端把 ``stdout`` 严格作为结果通道
-(``json.dumps`` 输出), verbose 中间日志和 JSON 结果在 shell 层完全分离:
+Output goes **to stderr**: the CLI keeps ``stdout`` strictly as the result channel
+(``json.dumps`` output), so verbose progress logs and JSON results are fully
+separated at the shell level:
 
-- ``ubdemo <cmd> --verbose --no-print-json``: stdout 干净, 人眼看 stderr.
-- ``ubdemo <cmd> > out.json``: stdout 重定向到文件, stderr 还在终端可见.
-- ``ubdemo <cmd> 2>/dev/null | jq``: 把 stderr 扔了, stdout 给 jq 解析.
+- ``ubdemo <cmd> --verbose --no-print-json``: stdout stays clean; read stderr.
+- ``ubdemo <cmd> > out.json``: stdout goes to the file, stderr stays on the terminal.
+- ``ubdemo <cmd> 2>/dev/null | jq``: stderr is dropped, jq parses stdout.
 """
 
 from __future__ import annotations
@@ -20,14 +21,14 @@ import sys
 
 from .paths import PACKAGE_NAME
 
-#: :meth:`BlogLogger.ruler` 输出的分隔线总宽度.
+#: Total width of the ruler line printed by :meth:`BlogLogger.ruler`.
 RULER_LENGTH = 80
 
 
 class BlogLogger:
     """
-    对 :class:`logging.Logger` 的一层薄封装, 提供 ``info`` / ``ruler`` /
-    ``disabled`` 三个方法, 批处理函数用它打印中间过程.
+    Thin wrapper around :class:`logging.Logger` with three methods, ``info``,
+    ``ruler`` and ``disabled``, that batch functions use to print progress.
     """
 
     def __init__(self, name: str):
@@ -39,11 +40,11 @@ class BlogLogger:
         self._logger.handlers = [handler]
 
     def info(self, msg: str) -> None:
-        """打印一行消息."""
+        """Print one line of message."""
         self._logger.info(msg)
 
     def ruler(self, msg: str, char: str = "-") -> None:
-        """打印一条居中带标题的分隔线, 例如 ``------ title ------``."""
+        """Print a ruler with a centered title, e.g. ``------ title ------``."""
         text = f" {msg} "
         if len(text) >= RULER_LENGTH:
             self._logger.info(text.strip())
@@ -54,7 +55,7 @@ class BlogLogger:
 
     @contextlib.contextmanager
     def disabled(self, disable: bool = True) -> T.Iterator[None]:
-        """在 ``with`` 块内临时关闭输出; ``disable=False`` 时什么都不做."""
+        """Silence output inside the ``with`` block; do nothing if ``disable=False``."""
         if not disable:
             yield
             return
@@ -66,5 +67,5 @@ class BlogLogger:
             self._logger.disabled = previous
 
 
-#: 全包共享的 logger 实例.
+#: Logger instance shared by the whole package.
 logger = BlogLogger(name=PACKAGE_NAME)
