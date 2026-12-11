@@ -21,7 +21,6 @@ blogs/
   ```markdown
   ---
   blog_id: E3Wq8VmFdVcSgCCU
-  url: https://blogs.example.com/blogs/E3Wq8VmFdVcSgCCU/index.html
   description: "一两句话: 这篇讲什么."
   author: "UbdemoAuthor"
   created_at: "2026-05-14"
@@ -34,10 +33,10 @@ blogs/
   ```
 
 - A subgroup README has the same front matter without `author`, and ends with `## 文章目录` followed by `- [title](url)` lines. A group README is H1 + body, no front matter.
-- The public link is always computed as `build_blog_url(blog_id, domain, prefix)` by `update_all_subgroups` (TOC entries) and `build_all_blogs` (page header, AI reader prompts). The front matter `url` (bare, right below `blog_id`) is a copy for people, written by `build_all_blogs` through `sync_url_field`; nothing reads it back, and MISSING is not a problem (`DERIVED_METADATA_KEYS`).
-- `url_field`: `read_blog_id(text) -> str | None` (the VALID `blog_id` of a README, else `None`); `set_url_line(text, url) -> str` (exactly one `url: <url>` line right below `blog_id:`, other `url:` lines in the front matter dropped, rest of the file unchanged; text returned as is without front matter or `blog_id:` line); `sync_url_field(md_path, domain, prefix, real_run=True) -> bool` (apply it to one file from its own `blog_id`; `True` when it changed or would change; a file without a VALID `blog_id` is left alone).
-- `BuildReport.url_updated: list[Path]`: READMEs whose `url` line the build changed (or would, on a dry run).
-- Both subgroups and blogs are built into `<dir_built>/<blog_id>/index.html` plus `index.md` (a verbatim copy of the README) plus assets; the build output maps 1:1 to `s3://<bucket>/<prefix>/`.
+- The public link is always computed as `build_blog_url(blog_id, domain, prefix)` by `update_all_subgroups` (TOC entries) and `build_all_blogs` (page header, AI reader prompts). A local-only copy, the local link line `🔗 <url> <!-- local-link -->` (`LOCAL_LINK_MARKER`), is written right below the H1 of each source README by `build_all_blogs` through `sync_local_link`, and stripped from `index.html` and `index.md`; nothing reads it back.
+- `local_link`: `format_local_link_line(url) -> str`; `read_blog_id(text) -> str | None` (the VALID `blog_id` of a README, else `None`); `set_local_link(text, url) -> str` (exactly one local link line right below the H1, one blank line on each side, other local link lines dropped; text returned as is without an H1); `strip_local_link(text) -> str` (removes every local link line and one neighbouring blank line, undoing `set_local_link`); `sync_local_link(md_path, domain, prefix, real_run=True) -> bool` (apply it to one file from its own `blog_id`; `True` when it changed or would change; a file without a VALID `blog_id` is left alone).
+- `BuildReport.link_updated: list[Path]`: READMEs whose local link line the build changed (or would, on a dry run).
+- Both subgroups and blogs are built into `<dir_built>/<blog_id>/index.html` plus `index.md` (the README minus its local link line) plus assets; the build output maps 1:1 to `s3://<bucket>/<prefix>/`.
 - A body containing a hand-written AI reader link (`AI_READER_BASE_URL`) parses as INVALID: the build adds that link.
 - **Default paths:** `dir_blogs=None` means `<package parent>/blogs`, `dir_built=None` means `<package parent>/tmp/blogs`. These are right only in a source checkout of this repo; from any other project, pass both explicitly.
 - **Dry-run by default:** every function with `real_run` writes nothing unless `real_run=True`. `verbose=True` logs progress to stderr through `logger`.
@@ -65,8 +64,8 @@ blogs/
 
 Enums:
 
-- `MetadataKeyEnum(str, Enum)`: the front matter keys in the order the emitter writes them: `blog_id`, `url`, `description`, `author` (blog only), `created_at`, `updated_at`.
-- `EnvVarNameEnum(str, Enum)`: `r2_bucket_name = "UBDEMO_R2_BUCKET_NAME"`, `r2_domain_name = "UBDEMO_R2_DOMAIN_NAME"`, `r2_prefix_name = "UBDEMO_R2_PREFIX_NAME"`, `r2_access_key = "UBDEMO_R2_ACCESS_KEY"`, `r2_secret_key = "UBDEMO_R2_SECRET_KEY"`, `r2_endpoint = "UBDEMO_R2_ENDPOINT"`.
+- `MetadataKeyEnum(str, Enum)`: the front matter keys in the order the emitter writes them: `blog_id`, `description`, `author` (blog only), `created_at`, `updated_at`.
+- `EnvVarNameEnum(str, Enum)`: `r2_bucket_name = "ULBLOG_R2_BUCKET_NAME"`, `r2_domain_name = "ULBLOG_R2_DOMAIN_NAME"`, `r2_prefix_name = "ULBLOG_R2_PREFIX_NAME"`, `r2_access_key = "ULBLOG_R2_ACCESS_KEY"`, `r2_secret_key = "ULBLOG_R2_SECRET_KEY"`, `r2_endpoint = "ULBLOG_R2_ENDPOINT"`.
 
 ### `logger`
 
@@ -102,7 +101,7 @@ Properties: `is_valid`, `is_missing`, `is_invalid` (all `bool`).
 | Model | Fields |
 | :--- | :--- |
 | `Link` | `title: str`, `url: str` |
-| `BaseMetadata` | `blog_id: DocField[str]`, `url: DocField[str]`, `description: DocField[str]`, `created_at: DocField[date]`, `updated_at: DocField[date]` |
+| `BaseMetadata` | `blog_id: DocField[str]`, `description: DocField[str]`, `created_at: DocField[date]`, `updated_at: DocField[date]` |
 | `SubGroupMetadata(BaseMetadata)` | same |
 | `BlogMetadata(BaseMetadata)` | `+ author: DocField[str]` |
 | `BaseProperty` | `h1: DocField[str]`, `body: DocField[str]` |
@@ -406,13 +405,13 @@ assert url.startswith(ub.AI_READER_BASE_URL)
 
 ### `build_one_blog(md_path: Path, spec: PageSpec, dir_built_root: Path) -> BuiltBlog`
 
-Render one README to `dir_built_root/<spec.blog_id>/index.html` with the page header from `spec`, write the README verbatim as `index.md` next to it, and copy its copyable sibling files. `_plan.md` and other `.md` files are never copied. Assumes the caller has validated `blog_id`.
+Render one README to `dir_built_root/<spec.blog_id>/index.html` with the page header from `spec`, write the README minus its local link line (`strip_local_link`) as `index.md` next to it, and copy its copyable sibling files. `_plan.md` and other `.md` files are never copied. Assumes the caller has validated `blog_id`.
 
 ### `build_all_blogs(domain: str, prefix: str, dir_blogs: Path | None = None, dir_built: Path | None = None, workers: int | None = None, skip_invalid: bool = True, real_run: bool = False, verbose: bool = False) -> BuildReport`
 
 Build every blog and subgroup with a VALID `blog_id`. Other front matter fields are shown in the page header when VALID and left out otherwise. Groups are never built. `domain` and `prefix` are needed for the absolute links in the page header and the AI reader prompts.
 
-- `real_run=True` **deletes `dir_built` first**, writes the `url` line of every buildable source README (`sync_url_field`, before rendering, so `index.md` carries it), then renders; dry-run writes nothing and reports what would be built and which READMEs' `url` would change.
+- `real_run=True` **deletes `dir_built` first**, writes the local link line of every buildable source README (`sync_local_link`, before rendering), then renders with that line stripped (`index.md` is the source minus it); dry-run writes nothing and reports what would be built and which READMEs' local link would change.
 - No VALID `blog_id`: skipped with a reason if `skip_invalid`, else `ValueError`.
 - Duplicate `blog_id`: always `ValueError`.
 - `workers=None` uses `os.cpu_count()` processes; `1` is serial.
@@ -426,7 +425,7 @@ for s in report.skipped:
     print(s.md_path, s.reason)
 ```
 
-- `BuildReport(built: list[BuiltBlog], skipped: list[SkippedBlog], url_updated: list[Path] = [])`
+- `BuildReport(built: list[BuiltBlog], skipped: list[SkippedBlog], link_updated: list[Path] = [])`
 - `BuiltBlog(md_path: Path, blog_id: str, out_dir: Path)`
 - `SkippedBlog(md_path: Path, reason: str)`
 

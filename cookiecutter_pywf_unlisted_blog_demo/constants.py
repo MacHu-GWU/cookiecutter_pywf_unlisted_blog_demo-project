@@ -56,6 +56,12 @@ INDEX_PAGE_TOC_HEADING = "文章目录"
 #: Opening and closing delimiter of the YAML front matter.
 FRONTMATTER_DELIMITER = "---"
 
+#: The local link line, ``🔗 <url> <!-- local-link -->``, sits right below the
+#: H1 of a source README, written by the build and never published (see
+#: :mod:`.local_link`). The marker comment identifies the line.
+LOCAL_LINK_PREFIX = "🔗 "
+LOCAL_LINK_MARKER = "<!-- local-link -->"
+
 #: Markdown link format: ``[{title}]({url})``.
 LINK_FORMAT = "[{title}]({url})"
 
@@ -83,18 +89,11 @@ class MetadataKeyEnum(str, enum.Enum):
 
     # fmt: off
     blog_id = "blog_id"  #: Permanent random ID, the page's directory name on R2. Bare value.
-    url = "url"  #: The page's own public link, written by the build right below ``blog_id``. Bare value.
     description = "description"  #: One or two sentences on what the document covers.
     author = "author"  #: Blog only.
     created_at = "created_at"  #: ``YYYY-MM-DD``, the day the document was created.
     updated_at = "updated_at"  #: ``YYYY-MM-DD``, the last day the body changed.
     # fmt: on
-
-
-#: Front matter keys that tools fill in, never the author. MISSING is not a
-#: problem for them: ``check`` and ``valid_only`` ignore it, and the next build
-#: writes the value. INVALID is still reported.
-DERIVED_METADATA_KEYS = frozenset({MetadataKeyEnum.url.value})
 
 
 # ============================================================================
@@ -180,10 +179,10 @@ class EnvVarNameEnum(str, enum.Enum):
     """
 
     # fmt: off
-    r2_bucket_name = "UBDEMO_R2_BUCKET_NAME"  #: R2 bucket name.
-    r2_domain_name = "UBDEMO_R2_DOMAIN_NAME"  #: Public domain, used to build each post's link.
-    r2_prefix_name = "UBDEMO_R2_PREFIX_NAME"  #: Key prefix inside the bucket, also the path prefix of public URLs.
-    r2_access_key = "UBDEMO_R2_ACCESS_KEY"  #: Access Key ID of the R2 API token. Sensitive.
-    r2_secret_key = "UBDEMO_R2_SECRET_KEY"  #: Secret Access Key of the R2 API token. Sensitive.
-    r2_endpoint = "UBDEMO_R2_ENDPOINT"  #: ``https://<account_id>.r2.cloudflarestorage.com``. Contains the account ID, so treat as sensitive.
+    r2_bucket_name = "ULBLOG_R2_BUCKET_NAME"  #: R2 bucket name.
+    r2_domain_name = "ULBLOG_R2_DOMAIN_NAME"  #: Public domain, used to build each post's link.
+    r2_prefix_name = "ULBLOG_R2_PREFIX_NAME"  #: Key prefix inside the bucket, also the path prefix of public URLs.
+    r2_access_key = "ULBLOG_R2_ACCESS_KEY"  #: Access Key ID of the R2 API token. Sensitive.
+    r2_secret_key = "ULBLOG_R2_SECRET_KEY"  #: Secret Access Key of the R2 API token. Sensitive.
+    r2_endpoint = "ULBLOG_R2_ENDPOINT"  #: ``https://<account_id>.r2.cloudflarestorage.com``. Contains the account ID, so treat as sensitive.
     # fmt: on

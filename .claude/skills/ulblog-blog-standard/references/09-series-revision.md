@@ -2,7 +2,7 @@
 
 > 管辖范围：**以 subgroup 为单位**，把一个系列的全部博文合起来看的那一次精修。本文只管「合起来看才看得出来」的问题。单篇自己的规则在 [03-heading.md](03-heading.md)、[04-writing-style.md](04-writing-style.md)、[11-checklist.md](11-checklist.md) 里，统稿时照常生效。
 >
-> **本文是判据，不是流程。** 怎么跟作者敲定分寸、怎么出方案，由 `/ubdemo-revise` 负责。
+> **本文是判据，不是流程。** 怎么跟作者敲定分寸、怎么出方案，由 `/ulblog-revise` 负责。
 
 ---
 
@@ -71,7 +71,7 @@
 **这是统稿里唯一会破坏已发布 URL 的操作，动手前必须拿到用户批准。**
 
 - **拆分**：新建一个目录、拿一个新 `blog_id`。原来那篇的 URL 还在，只是内容变短了。风险低。
-- **合并**：要删掉一篇，**那篇已发布的 URL 会失效**，它的 `blog_id` 也不能再给别的博文。只在系列尚未发布、或者用户明确接受的前提下做。删掉的对象还会留在 bucket 里，要由用户自己跑 delete-orphans 清理，见 `/ubdemo-cloud-maintain`。
+- **合并**：要删掉一篇，**那篇已发布的 URL 会失效**，它的 `blog_id` 也不能再给别的博文。只在系列尚未发布、或者用户明确接受的前提下做。删掉的对象还会留在 bucket 里，要由用户自己跑 delete-orphans 清理，见 `/ulblog-cloud-maintain`。
 
 两种情况都不要改任何一篇已有的 `blog_id`。
 
@@ -172,11 +172,11 @@
 ## 5. 收工
 
 1. 逐篇过一遍 [11-checklist.md](11-checklist.md)。
-2. 动过 mermaid 块的，跑 `mise run ubdemo-check-mermaid`，退出码必须是 0。
+2. 动过 mermaid 块的，跑 `mise run ulblog-check-mermaid`，退出码必须是 0。
 3. **动过篇目、顺序，或者任何一篇的 H1，必须重跑索引**（只改本地文件，用户同意后 agent 可以跑）：
 
 ```bash
-mise run ubdemo-repair-blog-ids-real-run && mise run ubdemo-update-subgroup-real-run
+mise run ulblog-repair-blog-ids-real-run && mise run ulblog-update-subgroup-real-run
 ```
 
 顺序不能反：`blog_id` 还是空的博文不会进目录。

@@ -153,20 +153,6 @@ class TestAllDocFieldValid:
         assert all_doc_field_valid(doc) is False
         assert collect_doc_problems(doc) == [f"metadata.{field}: MISSING"]
 
-    def test_missing_url_is_not_a_problem(self):
-        """``url`` is written by the build: MISSING does not fail the check."""
-        doc = parse_blog(_valid_blog_text())
-        assert doc.metadata.url.is_missing
-        assert all_doc_field_valid(doc) is True
-        assert collect_doc_problems(doc) == []
-
-    def test_invalid_url_is_a_problem(self):
-        doc = parse_blog(_valid_blog_text(url="123"))
-        assert all_doc_field_valid(doc) is False
-        assert collect_doc_problems(doc) == [
-            "metadata.url: INVALID — url is not a string: 123"
-        ]
-
     def test_empty_doc_fails(self):
         assert all_doc_field_valid(BlogDoc()) is False
         assert all_doc_field_valid(SubGroupDoc()) is False

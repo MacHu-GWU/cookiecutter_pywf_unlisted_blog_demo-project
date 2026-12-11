@@ -1,5 +1,5 @@
 ---
-name: ubdemo-revise
+name: ulblog-revise
 description: 统稿。以 subgroup 为单位，把一个系列的全部博文合起来看做一次精修，从骨架、一致性、措辞三轮诊断，先跟作者敲定分寸再出方案，批准后才动手。当用户说统稿、通读评审、审一遍这个系列时使用。触发词例如「统稿」「这个系列写完了帮我通读一遍」「审一遍这个 subgroup」。
 argument-hint: "<group>/<subgroup>"
 allowed-tools:
@@ -10,17 +10,17 @@ allowed-tools:
   - Grep
   - AskUserQuestion
   - Skill
-  - Bash(.venv/bin/ubdemo list *)
-  - Bash(.venv/bin/ubdemo log *)
-  - Bash(.venv/bin/ubdemo check *)
-  - Bash(mise run ubdemo-check-*)
-  - Bash(mise run ubdemo-repair-blog-ids*)
-  - Bash(mise run ubdemo-update-subgroup*)
+  - Bash(.venv/bin/ulblog list *)
+  - Bash(.venv/bin/ulblog log *)
+  - Bash(.venv/bin/ulblog check *)
+  - Bash(mise run ulblog-check-*)
+  - Bash(mise run ulblog-repair-blog-ids*)
+  - Bash(mise run ulblog-update-subgroup*)
 ---
 
 # 统稿
 
-**前置加载：** 先加载 `/ubdemo-blog-standard`，通读 [09-series-revision.md](../ubdemo-blog-standard/references/09-series-revision.md)。**那份 reference 是全部判据，本文只讲流程。**
+**前置加载：** 先加载 `/ulblog-blog-standard`，通读 [09-series-revision.md](../ulblog-blog-standard/references/09-series-revision.md)。**那份 reference 是全部判据，本文只讲流程。**
 
 目标 subgroup：`$ARGUMENTS`。没给就问用户要，不要猜。
 
@@ -64,7 +64,7 @@ done
 
 **核心原则：先诊断再提问，只问你真的发现了张力的那几处。**
 
-候选池在 [10-revision-dimensions.md](../ubdemo-blog-standard/references/10-revision-dimensions.md)。**那是候选池不是问卷。** 找出三到五个这个系列真的存在取舍的地方，每一个带上正文里的具体证据，然后才问。
+候选池在 [10-revision-dimensions.md](../ulblog-blog-standard/references/10-revision-dimensions.md)。**那是候选池不是问卷。** 找出三到五个这个系列真的存在取舍的地方，每一个带上正文里的具体证据，然后才问。
 
 - 反面例子：「你希望语言风格更口语还是更书面？」用户只能凭感觉答。
 - 正面例子：「第 3 篇给了三处可换算的数字，第 5 到 8 篇几乎全是定性描述。你希望定量密度统一到哪一档？」
@@ -90,7 +90,7 @@ done
 | E | 篇目顺序调整 | 中，改目录名，不影响已发布 URL |
 | F | **拆分与合并** | **高，合并会让已发布 URL 失效** |
 
-每条写成「现在是什么 → 改成什么 → 为什么」。F 批必须单独确认，见 [09-series-revision.md](../ubdemo-blog-standard/references/09-series-revision.md) 2.2。
+每条写成「现在是什么 → 改成什么 → 为什么」。F 批必须单独确认，见 [09-series-revision.md](../ulblog-blog-standard/references/09-series-revision.md) 2.2。
 
 **给完方案就停下等批准，不要顺手开始改。**
 
@@ -102,18 +102,18 @@ done
 
 **一次只做一个方向。** 改的过程中发现新的不一致，**记下来不要扩大范围**，攒到最后一起报。
 
-收尾按 [09-series-revision.md](../ubdemo-blog-standard/references/09-series-revision.md) 第 5 节走。动过篇目、顺序或 H1 时，用户同意后跑（只改本地文件）：
+收尾按 [09-series-revision.md](../ulblog-blog-standard/references/09-series-revision.md) 第 5 节走。动过篇目、顺序或 H1 时，用户同意后跑（只改本地文件）：
 
 ```bash
-mise run ubdemo-repair-blog-ids-real-run && mise run ubdemo-update-subgroup-real-run
-mise run ubdemo-check-all
+mise run ulblog-repair-blog-ids-real-run && mise run ulblog-update-subgroup-real-run
+mise run ulblog-check-all
 ```
 
 改过正文的每一篇，front matter 的 `updated_at` 改成当天。
 
 **以及回写 `_plan.md`。** 术语表、这次定的读者水位、排序判据、没改完的待办，全部落进第四个 H2。
 
-合并或删除过博文的，提醒用户：bucket 里旧对象还在，要清理走 `/ubdemo-cloud-maintain` 的 delete-orphans（real-run 由用户自己跑）。
+合并或删除过博文的，提醒用户：bucket 里旧对象还在，要清理走 `/ulblog-cloud-maintain` 的 delete-orphans（real-run 由用户自己跑）。
 
 最后告诉用户两件事：**改了什么**，以及**接着写新篇目时要注意什么**。
 

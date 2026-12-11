@@ -15,13 +15,13 @@
 **任何时候你在 `.md` 文件里写了或改了 mermaid 块，收工之前必须跑：**
 
 ```bash
-mise run ubdemo-check-mermaid
+mise run ulblog-check-mermaid
 ```
 
 也可以只查一个目录或文件：
 
 ```bash
-mise run ubdemo-check-mermaid blogs/<group>/<subgroup>/<NN>-<slug>
+mise run ulblog-check-mermaid blogs/<group>/<subgroup>/<NN>-<slug>
 ```
 
 退出码 0 表示全部通过，非 0 表示有块解析失败。失败会打印成 `path/to/README.md:42` 加上 parser 的原始报错。

@@ -18,6 +18,7 @@ sub packages and modules
     defaults <defaults>
     emitter <emitter>
     init <init>
+    local_link <local_link>
     logger <logger>
     migrate <migrate>
     models <models>
@@ -28,6 +29,5 @@ sub packages and modules
     repair <repair>
     scanner <scanner>
     update_subgroup <update_subgroup>
-    url_field <url_field>
     utils <utils>
     

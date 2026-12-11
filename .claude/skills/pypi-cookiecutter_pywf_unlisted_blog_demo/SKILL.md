@@ -1,13 +1,13 @@
 ---
 name: pypi-cookiecutter_pywf_unlisted_blog_demo
-description: "Python library cookiecutter_pywf_unlisted_blog_demo (v0.1.1) and its ubdemo CLI: publish markdown blogs (group / subgroup / blog) as unlisted static pages to a public Cloudflare R2 bucket, each under an unguessable 16-character blog_id. Public API: parse_blog, emit_blog, list_blogs, init_blog, repair_blog_ids, update_all_subgroups, migrate_metadata, render_markdown_to_html, build_all_blogs, sync_url_field, publish_all_blogs, delete_r2_orphans, new_blog_id, build_blog_url, build_blog_md_url."
+description: "Python library cookiecutter_pywf_unlisted_blog_demo (v0.1.1) and its ulblog CLI: publish markdown blogs (group / subgroup / blog) as unlisted static pages to a public Cloudflare R2 bucket, each under an unguessable 16-character blog_id. Public API: parse_blog, emit_blog, list_blogs, init_blog, repair_blog_ids, update_all_subgroups, migrate_metadata, render_markdown_to_html, build_all_blogs, sync_local_link, publish_all_blogs, delete_r2_orphans, new_blog_id, build_blog_url, build_blog_md_url."
 ---
 
 # cookiecutter_pywf_unlisted_blog_demo (v0.1.1)
 
 ## Purpose
 
-Turns a `blogs/<group>/<subgroup>/<seq>-<slug>/README.md` tree into static pages under `<prefix>/<blog_id>/` in an R2 bucket: `index.html`, `index.md` (a verbatim copy of the README, for AI readers), and assets. Each subgroup and blog README starts with a YAML front matter (`blog_id`, `url`, `description`, `author` for blogs, `created_at`, `updated_at`), then the H1 and the body. The public link is always derived from `blog_id` + domain + prefix; the `url` line is a copy for people, written by the build right below `blog_id` (`sync_url_field`). A page links only to itself (a subgroup page lists only its own blogs), there is no index, and every page is `noindex`. The build adds a page info card after the H1 (主题 / 作者 / dates / link rows, copy buttons including `Copy share text`, an "AI 伴读" chatbot deep link whose prompt points at the page's own `index.md`, or at the subgroup's posts). The pipeline is: parse (never raises; every field is a three-state `DocField`) -> repair missing IDs -> update subgroup TOCs -> build -> publish to R2 -> delete orphans. Every batch function that writes defaults to dry-run (`real_run=False`).
+Turns a `blogs/<group>/<subgroup>/<seq>-<slug>/README.md` tree into static pages under `<prefix>/<blog_id>/` in an R2 bucket: `index.html`, `index.md` (the README minus its local link line, for AI readers), and assets. Each subgroup and blog README starts with a YAML front matter (`blog_id`, `description`, `author` for blogs, `created_at`, `updated_at`), then the H1 and the body. The public link is always derived from `blog_id` + domain + prefix; the build writes a local-only copy, `🔗 <url> <!-- local-link -->`, right below the H1 of the source (`sync_local_link`) and strips it from everything it publishes. A page links only to itself (a subgroup page lists only its own blogs), there is no index, and every page is `noindex`. The build adds a page info card after the H1 (主题 / 作者 / dates / link rows, copy buttons including `Copy share text`, an "AI 伴读" chatbot deep link whose prompt points at the page's own `index.md`, or at the subgroup's posts). The pipeline is: parse (never raises; every field is a three-state `DocField`) -> repair missing IDs -> update subgroup TOCs -> build -> publish to R2 -> delete orphans. Every batch function that writes defaults to dry-run (`real_run=False`).
 
 ## Import
 
@@ -30,8 +30,8 @@ Constants (`constants.py`, `renderer.py`):
 - `FRONTMATTER_DELIMITER = "---"`, `LINK_FORMAT = "[{title}]({url})"`, `TOC_ENTRY_FORMAT = "- [{title}]({url})"`
 - `INDEX_HTML_FILENAME = "index.html"`, `RAW_MD_FILENAME = "index.md"`: the two files the builder writes per page.
 - `AI_READER_BASE_URL`: `https://mini-tools.easyscalecloud.com/tools/chatbot-deeplink-fallback#q=`; a body containing it parses as INVALID.
-- `MetadataKeyEnum(str, Enum)`: front matter keys in emit order: `blog_id`, `url`, `description`, `author` (blog only), `created_at`, `updated_at`.
-- `EnvVarNameEnum(str, Enum)`: `r2_bucket_name`, `r2_domain_name`, `r2_prefix_name`, `r2_access_key`, `r2_secret_key`, `r2_endpoint` (values `UBDEMO_R2_*`).
+- `MetadataKeyEnum(str, Enum)`: front matter keys in emit order: `blog_id`, `description`, `author` (blog only), `created_at`, `updated_at`.
+- `EnvVarNameEnum(str, Enum)`: `r2_bucket_name`, `r2_domain_name`, `r2_prefix_name`, `r2_access_key`, `r2_secret_key`, `r2_endpoint` (values `ULBLOG_R2_*`).
 - `ROBOTS_META_CONTENT = "noindex,nofollow"`, `REFERRER_META_CONTENT = "no-referrer"`: put in every page `<head>`.
 - `logger: BlogLogger`: shared stderr logger; `.info(msg)`, `.ruler(msg, char="-")`, `.disabled(disable=True)` context manager.
 
@@ -39,7 +39,7 @@ Models (pydantic, `models.py`):
 - `FieldStatusEnum(str, Enum)`: `MISSING`, `INVALID`, `VALID`.
 - `DocField[V]`: `status`, `raw: str | None`, `value: V | None`, `error: str | None`; properties `is_valid`, `is_missing`, `is_invalid`.
 - `Link`: `title: str`, `url: str`.
-- `BaseMetadata` / `SubGroupMetadata`: `blog_id: DocField[str]`, `url: DocField[str]`, `description: DocField[str]`, `created_at: DocField[date]`, `updated_at: DocField[date]`. `BlogMetadata`: `+ author: DocField[str]`.
+- `BaseMetadata` / `SubGroupMetadata`: `blog_id: DocField[str]`, `description: DocField[str]`, `created_at: DocField[date]`, `updated_at: DocField[date]`. `BlogMetadata`: `+ author: DocField[str]`.
 - `BaseProperty` / `GroupProperty` / `BlogProperty`: `h1`, `body`. `SubGroupProperty`: `+ toc: DocField[list[Link]]`.
 - `GroupDoc`: `prop`. `SubGroupDoc` / `BlogDoc`: `metadata`, `prop`.
 
@@ -99,7 +99,7 @@ Publish (`publisher.py`), takes an authenticated boto3 S3 client pointed at R2:
 
 ## CLI
 
-The package installs the `ubdemo` command (python-fire), usually `.venv/bin/ubdemo`. Run `ubdemo` with no arguments to list the subcommands (`ubdemo -h` shows almost nothing at the top level; `ubdemo <cmd> --help` works). Commands that change files or R2 are dry-run unless given `--real-run`. `ref/cli.md` has every argument.
+The package installs the `ulblog` command (python-fire), usually `.venv/bin/ulblog`. Run `ulblog` with no arguments to list the subcommands (`ulblog -h` shows almost nothing at the top level; `ulblog <cmd> --help` works). Commands that change files or R2 are dry-run unless given `--real-run`. `ref/cli.md` has every argument.
 
 ## More detail
 

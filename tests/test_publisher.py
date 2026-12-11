@@ -26,6 +26,8 @@ import shutil
 from pathlib import Path
 
 from cookiecutter_pywf_unlisted_blog_demo.builder import build_all_blogs
+from cookiecutter_pywf_unlisted_blog_demo.constants import LOCAL_LINK_MARKER
+from cookiecutter_pywf_unlisted_blog_demo.local_link import strip_local_link
 from cookiecutter_pywf_unlisted_blog_demo.paths import path_enum
 from cookiecutter_pywf_unlisted_blog_demo.tests.mock_aws import BaseMockAwsTest
 from cookiecutter_pywf_unlisted_blog_demo.utils import is_valid_blog_id
@@ -777,7 +779,10 @@ class TestPublishedKeysAreUnguessable(BaseMockAwsTest):
                 Bucket=self.bucket, Key=f"{self.prefix}/{b.blog_id}/index.md"
             )
             assert obj["ContentType"] == "text/markdown; charset=utf-8"
-            assert obj["Body"].read() == b.md_path.read_bytes()
+            # The source minus its local link line, which never leaves the machine.
+            source = b.md_path.read_text(encoding="utf-8")
+            assert obj["Body"].read() == strip_local_link(source).encode("utf-8")
+            assert LOCAL_LINK_MARKER in source
 
 
 if __name__ == "__main__":

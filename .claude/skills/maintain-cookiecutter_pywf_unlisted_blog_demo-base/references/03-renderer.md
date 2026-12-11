@@ -38,7 +38,7 @@ The output is one self-contained file. Images are not rewritten: relative paths 
 
 - Python-Markdown is not CommonMark: a nested list item needs 4 spaces of indentation. The user docs say so (`docs/source/02-Writing-A-Blog/index.rst`).
 - The fenced-code regexes match only blocks that start at column 0.
-- mermaid is pinned to major version 11 on the CDN; the `@{ shape: ... }` node syntax needs 11.3 or later. Before a major bump, validate every mermaid block in `blogs/` with `mise run ubdemo-check-mermaid` against the new version.
+- mermaid is pinned to major version 11 on the CDN; the `@{ shape: ... }` node syntax needs 11.3 or later. Before a major bump, validate every mermaid block in `blogs/` with `mise run ulblog-check-mermaid` against the new version.
 
 ---
 

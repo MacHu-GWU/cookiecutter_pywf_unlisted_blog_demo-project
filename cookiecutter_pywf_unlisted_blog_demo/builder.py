@@ -72,7 +72,8 @@ from .paths import path_enum
 from .renderer import render_markdown_to_html
 from .scanner import list_blogs
 from .update_subgroup import select_toc_blogs
-from .url_field import sync_url_field
+from .local_link import strip_local_link
+from .local_link import sync_local_link
 from .utils import build_blog_md_url
 from .utils import build_blog_url
 
@@ -139,7 +140,7 @@ class BuildReport:
     # fmt: off
     built: list[BuiltBlog]
     skipped: list[SkippedBlog]
-    url_updated: list[Path] = dataclasses.field(default_factory=list)  # url line changed
+    link_updated: list[Path] = dataclasses.field(default_factory=list)  # local link changed
     # fmt: on
 
 
@@ -156,14 +157,15 @@ def build_one_blog(md_path: Path, spec: PageSpec, dir_built_root: Path) -> Built
       deduplicated it).
     - ``dir_built_root`` exists.
 
-    Output layout: ``dir_built_root / blog_id / index.html``, ``index.md`` (a
-    verbatim copy of the source), plus copies of all asset files in the
+    Output layout: ``dir_built_root / blog_id / index.html``, ``index.md`` (the
+    source without its local link line, see :mod:`.local_link`), plus copies of all asset files in the
     markdown's directory (images, ``.py`` attachments, and hand-written
     ``-viz.html`` side pages; see :func:`is_copyable_asset` for the rule; file
     names are kept). Other ``.md`` files next to the source, such as
     ``_plan.md``, are never copied.
     """
-    content = md_path.read_text(encoding="utf-8")
+    # The local link line is for the person with the source file only.
+    content = strip_local_link(md_path.read_text(encoding="utf-8"))
     html = render_markdown_to_html(
         content,
         header_html=render_page_header_html(spec),
@@ -198,9 +200,9 @@ def build_all_blogs(
 
     Flow: clear the output directory (real_run only) → scan every ``.md`` →
     decide buildability with :func:`_classify_md` → fail fast on duplicate
-    ``blog_id`` → write the ``url`` line of each buildable source README with
-    :func:`~.url_field.sync_url_field` (real_run only; a dry run lists the
-    files it would change) → render in parallel (real_run only).
+    ``blog_id`` → write the local link line of each buildable source README
+    with :func:`~.local_link.sync_local_link` (real_run only; a dry run lists
+    the files it would change) → render in parallel (real_run only).
 
     :param domain: public domain, for the absolute links on each page.
     :param prefix: public URL prefix, for the absolute links on each page.
@@ -426,15 +428,15 @@ def _build_all_blogs_impl(
     # === 3. Duplicate blog_id check ===
     _check_duplicate_ids(valid)
 
-    # === 4. Refresh the url line of each source README ===
-    # Before rendering, so the published index.md carries the current link.
-    url_updated = [
+    # === 4. Refresh the local link line of each source README ===
+    # Local only: build_one_blog strips it from index.html and index.md.
+    link_updated = [
         md_path
         for md_path, _ in valid
-        if sync_url_field(md_path, domain=domain, prefix=prefix, real_run=real_run)
+        if sync_local_link(md_path, domain=domain, prefix=prefix, real_run=real_run)
     ]
-    for md_path in url_updated:
-        logger.info(f"  🔗 url refreshed: {md_path}")
+    for md_path in link_updated:
+        logger.info(f"  🔗 local link refreshed: {md_path}")
 
     # === 5. Render ===
     if not valid:
@@ -449,11 +451,11 @@ def _build_all_blogs_impl(
         logger.info(
             f"📝 dry-run: {len(built)} would be rendered, {len(skipped)} skipped"
         )
-        return BuildReport(built=built, skipped=skipped, url_updated=url_updated)
+        return BuildReport(built=built, skipped=skipped, link_updated=link_updated)
 
     built = _render_blogs(valid, dir_built, workers)
     logger.info(
         f"🎉 done: built={len(built)}, skipped={len(skipped)}, "
-        f"url refreshed={len(url_updated)}"
+        f"local link refreshed={len(link_updated)}"
     )
-    return BuildReport(built=built, skipped=skipped, url_updated=url_updated)
+    return BuildReport(built=built, skipped=skipped, link_updated=link_updated)

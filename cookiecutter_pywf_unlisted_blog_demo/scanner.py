@@ -14,7 +14,6 @@ from functools import cached_property
 
 from pydantic import BaseModel
 
-from .constants import DERIVED_METADATA_KEYS
 from .models import BlogDoc
 from .models import DocField
 from .models import GroupDoc
@@ -76,8 +75,6 @@ def all_doc_field_valid(doc: BaseModel) -> bool:
     for field_name in type(doc).model_fields:
         value = getattr(doc, field_name)
         if isinstance(value, DocField):
-            if value.is_missing and field_name in DERIVED_METADATA_KEYS:
-                continue
             if not value.is_valid:
                 return False
         elif isinstance(value, BaseModel):
@@ -106,8 +103,6 @@ def _collect_problems_recursive(
         value = getattr(obj, field_name)
         full_name = f"{prefix}{field_name}" if not prefix else f"{prefix}.{field_name}"
         if isinstance(value, DocField):
-            if value.is_missing and field_name in DERIVED_METADATA_KEYS:
-                continue
             if value.is_missing:
                 problems.append(f"{full_name}: MISSING")
             elif value.is_invalid:

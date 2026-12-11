@@ -3,9 +3,9 @@
 > 写完或审阅一篇博客后逐项过一遍。每一条背后的规则和理由在别的 reference 里，条目组后面标了出处。机器能查的部分先跑：
 >
 > ```bash
-> .venv/bin/ubdemo log blogs/<group>/<subgroup>/<NN>-<slug>/README.md
-> mise run ubdemo-check-all
-> mise run ubdemo-check-mermaid
+> .venv/bin/ulblog log blogs/<group>/<subgroup>/<NN>-<slug>/README.md
+> mise run ulblog-check-all
+> mise run ulblog-check-mermaid
 > ```
 >
 > **本清单只管单篇。** 一个系列合起来看才暴露的问题见 [09-series-revision.md](09-series-revision.md)。
@@ -65,7 +65,7 @@
 ## 5. Mermaid
 
 - [ ] 图结构简单，没有不必要的交叉汇流。
-- [ ] **`mise run ubdemo-check-mermaid` 退出码为 0。** 带圆括号、方括号的标签加了双引号。
+- [ ] **`mise run ulblog-check-mermaid` 退出码为 0。** 带圆括号、方括号的标签加了双引号。
 
 出处：[05-mermaid.md](05-mermaid.md)
 

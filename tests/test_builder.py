@@ -26,9 +26,12 @@ from pathlib import Path
 from urllib.parse import unquote
 
 from cookiecutter_pywf_unlisted_blog_demo.constants import AI_READER_BASE_URL
+from cookiecutter_pywf_unlisted_blog_demo.constants import LOCAL_LINK_MARKER
 from cookiecutter_pywf_unlisted_blog_demo.init import init_blog
 from cookiecutter_pywf_unlisted_blog_demo.init import init_group
 from cookiecutter_pywf_unlisted_blog_demo.init import init_subgroup
+from cookiecutter_pywf_unlisted_blog_demo.local_link import format_local_link_line
+from cookiecutter_pywf_unlisted_blog_demo.local_link import strip_local_link
 from cookiecutter_pywf_unlisted_blog_demo.page import PageKindEnum
 from cookiecutter_pywf_unlisted_blog_demo.page import PageSpec
 from cookiecutter_pywf_unlisted_blog_demo.parser import parse_blog
@@ -88,9 +91,13 @@ def _make_spec(blog_id: str, description: str = "A description") -> PageSpec:
     )
 
 
-def _assert_raw_md_is_verbatim(report: BuildReport) -> None:
+def _assert_raw_md_is_source(report: BuildReport) -> None:
+    """``index.md`` is the source README minus its local link line."""
     for b in report.built:
-        assert (b.out_dir / "index.md").read_bytes() == b.md_path.read_bytes()
+        source = b.md_path.read_text(encoding="utf-8")
+        published = (b.out_dir / "index.md").read_text(encoding="utf-8")
+        assert published == strip_local_link(source)
+        assert LOCAL_LINK_MARKER not in published
 
 
 # ============================================================================
@@ -119,8 +126,29 @@ class TestBuildOneBlog:
         assert '<meta name="description" content="A description">' in content
         assert 'href="index.md"' in content
 
-        # index.md is a byte-for-byte copy of the source README.md.
+        # index.md is a byte-for-byte copy of the source README.md (this
+        # fixture has no local link line).
         assert (tmp_path / blog_id / "index.md").read_bytes() == md_path.read_bytes()
+
+    def test_local_link_line_is_not_published(self, tmp_path):
+        md_path = tmp_path / "src" / "README.md"
+        md_path.parent.mkdir()
+        url = f"https://{DOMAIN}/{PREFIX}/Tb4kRm7xNcWq2pYh/index.html"
+        source = (
+            "---\nblog_id: Tb4kRm7xNcWq2pYh\n---\n\n# Title\n\n"
+            + format_local_link_line(url)
+            + "\n\nBody text.\n"
+        )
+        md_path.write_text(source, encoding="utf-8")
+        build_one_blog(md_path, _make_spec("Tb4kRm7xNcWq2pYh"), tmp_path / "out")
+        out = tmp_path / "out" / "Tb4kRm7xNcWq2pYh"
+        assert (out / "index.md").read_text(encoding="utf-8") == (
+            "---\nblog_id: Tb4kRm7xNcWq2pYh\n---\n\n# Title\n\nBody text.\n"
+        )
+        page_html = (out / "index.html").read_text(encoding="utf-8")
+        assert LOCAL_LINK_MARKER not in page_html
+        assert "🔗" not in page_html
+        assert "Body text." in page_html
 
     def test_copies_assets_but_not_plain_html_or_other_md(self, tmp_path):
         """
@@ -242,13 +270,13 @@ class TestRealRun:
         assert {b.blog_id for b in report.built} == VALID_IDS
         for b in report.built:
             assert (b.out_dir / "index.html").is_file()
-        _assert_raw_md_is_verbatim(report)
+        _assert_raw_md_is_source(report)
 
-    def test_real_run_writes_url_into_sources(self, tmp_path):
+    def test_real_run_writes_local_link_into_sources(self, tmp_path):
         """
-        Every built page's source README gets its own ``url`` right below
-        ``blog_id``, before rendering, so ``index.md`` carries it too. A second
-        build changes nothing.
+        Every built page's source README gets its own link right below the H1,
+        before rendering; neither ``index.html`` nor ``index.md`` carries it.
+        A second build changes nothing.
         """
         src = _copy_test_blogs(tmp_path)
         kwargs = dict(
@@ -260,20 +288,23 @@ class TestRealRun:
             real_run=True,
         )
         report = build_all_blogs(**kwargs)
-        assert sorted(report.url_updated) == sorted(b.md_path for b in report.built)
+        assert sorted(report.link_updated) == sorted(b.md_path for b in report.built)
         for b in report.built:
             text = b.md_path.read_text(encoding="utf-8")
             url = f"https://{DOMAIN}/{PREFIX}/{b.blog_id}/index.html"
-            assert f"blog_id: {b.blog_id}\nurl: {url}\n" in text
-            assert (b.out_dir / "index.md").read_text(encoding="utf-8") == text
+            assert f"\n\n{format_local_link_line(url)}\n" in text
+            assert LOCAL_LINK_MARKER not in (b.out_dir / "index.html").read_text(
+                encoding="utf-8"
+            )
+        _assert_raw_md_is_source(report)
         # Skipped pages (no valid blog_id) are not touched.
         for skipped in report.skipped:
             if skipped.md_path.is_file():
                 text = skipped.md_path.read_text(encoding="utf-8")
-                assert "\nurl: " not in text
-        assert build_all_blogs(**kwargs).url_updated == []
+                assert LOCAL_LINK_MARKER not in text
+        assert build_all_blogs(**kwargs).link_updated == []
 
-    def test_dry_run_lists_url_updates_without_writing(self, tmp_path):
+    def test_dry_run_lists_link_updates_without_writing(self, tmp_path):
         src = _copy_test_blogs(tmp_path)
         before = {p: p.read_bytes() for p in src.rglob("README.md")}
         report = build_all_blogs(
@@ -283,7 +314,7 @@ class TestRealRun:
             dir_built=tmp_path / "out",
             real_run=False,
         )
-        assert sorted(report.url_updated) == sorted(b.md_path for b in report.built)
+        assert sorted(report.link_updated) == sorted(b.md_path for b in report.built)
         assert {p: p.read_bytes() for p in src.rglob("README.md")} == before
 
     def test_real_run_builds_subgroup_index_pages(self, tmp_path):
@@ -334,7 +365,7 @@ class TestRealRun:
         assert {b.blog_id for b in report.built} == VALID_IDS
         for b in report.built:
             assert (b.out_dir / "index.html").is_file()
-        _assert_raw_md_is_verbatim(report)
+        _assert_raw_md_is_source(report)
 
 
 # ============================================================================
@@ -493,7 +524,7 @@ def unlisted_site(tmp_path) -> dict:
             ).metadata.blog_id.value
             blog_ids[sg_name][blog_name] = blog_id
             sources[blog_id] = readme
-        # A planning note next to one post, as ubdemo-plan / ubdemo-write leave.
+        # A planning note next to one post, as ulblog-plan / ulblog-write leave.
         (sg_dir / blog_names[0] / _PLAN_MD).write_text(
             "# Plan\n\n- next: write the second post\n", encoding="utf-8"
         )
@@ -593,8 +624,9 @@ class TestUnlistedInvariant:
                 )
                 assert _referenced_page_ids(page_html) == {blog_id}
                 raw_md = (dir_built / blog_id / "index.md").read_text(encoding="utf-8")
-                # The url line names the page itself.
-                assert _referenced_page_ids(raw_md) == {blog_id}
+                # No other page, and no local link line.
+                assert _referenced_page_ids(raw_md) <= {blog_id}
+                assert LOCAL_LINK_MARKER not in raw_md
 
                 # The AI reader prompt names exactly this post's index.md.
                 prompt = _ai_reader_prompt(page_html)
@@ -620,8 +652,9 @@ class TestUnlistedInvariant:
             own_blogs = set(unlisted_site["blog_ids"][sg_name].values())
             assert _referenced_page_ids(page_html) == own_blogs | {sg_id}
             raw_md = (dir_built / sg_id / "index.md").read_text(encoding="utf-8")
-            # Its own blogs (文章目录) plus itself (the url line), nothing else.
-            assert _referenced_page_ids(raw_md) == own_blogs | {sg_id}
+            # Its own blogs (文章目录), nothing else; no local link line.
+            assert _referenced_page_ids(raw_md) == own_blogs
+            assert LOCAL_LINK_MARKER not in raw_md
 
             toc_ids = [
                 _PAGE_REF_RE.search(link.url).group(1)
@@ -650,10 +683,10 @@ class TestUnlistedInvariant:
             for word in ["demo-group", "series", "alpha", "beta", "01", "02"]:
                 assert word not in name.lower()
 
-    def test_raw_md_is_verbatim_and_plan_md_stays_local(self, unlisted_site):
+    def test_raw_md_is_source_and_plan_md_stays_local(self, unlisted_site):
         """
-        Every page dir has ``index.md``, byte-identical to its source README.md,
-        and it is the only ``.md`` in the output: the ``_plan.md`` next to a
+        Every page dir has ``index.md``, its source README.md minus the local
+        link line that the build wrote into the source, and it is the only ``.md`` in the output: the ``_plan.md`` next to a
         post and next to each subgroup README never leaves the machine.
         """
         dir_built = unlisted_site["dir_built"]
@@ -666,9 +699,10 @@ class TestUnlistedInvariant:
             assert (sources[sg_id].parent / _PLAN_MD).is_file()
             assert (sources[first_blog_id].parent / _PLAN_MD).is_file()
         for blog_id, source in sources.items():
-            assert (
-                dir_built / blog_id / "index.md"
-            ).read_bytes() == source.read_bytes()
+            text = source.read_text(encoding="utf-8")
+            assert LOCAL_LINK_MARKER in text
+            published = (dir_built / blog_id / "index.md").read_text(encoding="utf-8")
+            assert published == strip_local_link(text)
         md_files = [p for p in dir_built.rglob("*") if p.suffix.lower() == ".md"]
         assert len(md_files) == len(sources)
         assert all(p.name == "index.md" for p in md_files)

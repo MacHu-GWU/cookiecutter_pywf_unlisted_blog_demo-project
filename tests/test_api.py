@@ -17,7 +17,7 @@ def test():
     _ = api.INDEX_HTML_FILENAME
     _ = api.RAW_MD_FILENAME
     _ = api.AI_READER_BASE_URL
-    _ = api.DERIVED_METADATA_KEYS
+    _ = api.LOCAL_LINK_MARKER
     _ = api.MetadataKeyEnum
     _ = api.EnvVarNameEnum
     _ = api.logger
@@ -101,9 +101,11 @@ def test():
     _ = api.render_page_header_html
     _ = api.render_share_text
     _ = api.render_head_html
+    _ = api.format_local_link_line
     _ = api.read_blog_id
-    _ = api.set_url_line
-    _ = api.sync_url_field
+    _ = api.set_local_link
+    _ = api.strip_local_link
+    _ = api.sync_local_link
     _ = api.ROBOTS_META_CONTENT
     _ = api.REFERRER_META_CONTENT
     _ = api.strip_frontmatter

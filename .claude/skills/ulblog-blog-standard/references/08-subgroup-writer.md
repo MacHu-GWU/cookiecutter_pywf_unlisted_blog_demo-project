@@ -1,6 +1,6 @@
 # Subgroup 写作上下文与指针 skill
 
-> 管辖范围：在固定 subgroup 目录（`blogs/<group>/<subgroup>`）下写系列博文时的上下文加载契约，以及为某个 subgroup 生成的 `/ubdemo-sg-<subgroup>` 指针 skill 的设计原则。生成器是 `/ubdemo-init-sg`。
+> 管辖范围：在固定 subgroup 目录（`blogs/<group>/<subgroup>`）下写系列博文时的上下文加载契约，以及为某个 subgroup 生成的 `/ulblog-sg-<subgroup>` 指针 skill 的设计原则。生成器是 `/ulblog-init-sg`。
 
 ---
 
@@ -8,11 +8,11 @@
 
 在一个 subgroup 里续写新篇、补写中间篇或修改已有篇目，本质上是三件事的叠加：
 
-1. **遵循 `ubdemo-blog-standard`**（文档契约、标题层级、写作风格、收工检查清单）；
-2. **执行 `/ubdemo-write-blog` 的写作流程**（读已有文章 → 头脑风暴定角度与骨架 → 落稿 → 校验）；
+1. **遵循 `ulblog-blog-standard`**（文档契约、标题层级、写作风格、收工检查清单）；
+2. **执行 `/ulblog-write-blog` 的写作流程**（读已有文章 → 头脑风暴定角度与骨架 → 落稿 → 校验）；
 3. **把上下文锁定到 `blogs/<group>/<subgroup>`**：确定性地读入这个目录下的规划与全部已有博文，而不是在全库里挑文章。
 
-为了不用每次都手动说「去读这个目录下的所有文章和规划」，可以为高频写作的 subgroup 生成一个指针 skill `ubdemo-sg-<subgroup>`。
+为了不用每次都手动说「去读这个目录下的所有文章和规划」，可以为高频写作的 subgroup 生成一个指针 skill `ulblog-sg-<subgroup>`。
 
 ---
 
@@ -22,7 +22,7 @@
 - 它的唯一职责是声明前置加载哪些 skill，并把工作目录指向 `blogs/<group>/<subgroup>`。
 - **为什么：** `_plan.md` 会迭代、篇目会增删、术语会演进。写进 skill 的内容几天后就会和目录里的真实内容漂移；只做指针，skill 创建后就**永远不需要修改**。
 
-指针 skill 只放在 `.claude/skills/ubdemo-sg-<subgroup>/SKILL.md`。
+指针 skill 只放在 `.claude/skills/ulblog-sg-<subgroup>/SKILL.md`。
 
 ---
 

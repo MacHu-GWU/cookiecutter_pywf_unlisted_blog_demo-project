@@ -113,7 +113,6 @@ def _invalid_field(raw: str, error: str) -> DocField:
 
 BASE_METADATA_FIELDS = [
     "blog_id",
-    "url",
     "description",
     "created_at",
     "updated_at",

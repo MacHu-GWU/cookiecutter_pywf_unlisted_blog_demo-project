@@ -247,16 +247,6 @@ class TestParseBlogFieldInvalid:
 
 
 class TestFrontmatter:
-    def test_url_is_read(self):
-        url = "https://blogs.example.com/blogs/E3Wq8VmFdVcSgCCU/index.html"
-        doc = parse_blog(f"---\nblog_id: E3Wq8VmFdVcSgCCU\nurl: {url}\n---\n\n# T\n")
-        assert doc.metadata.url.is_valid
-        assert doc.metadata.url.value == url
-
-    def test_url_missing_is_missing(self):
-        doc = parse_blog("---\nblog_id: E3Wq8VmFdVcSgCCU\n---\n\n# T\n")
-        assert doc.metadata.url.is_missing
-
     def test_yaml_error_makes_every_field_invalid(self):
         doc = parse_blog(_read("blog_frontmatter_yaml_error.md"))
         for name in BLOG_METADATA_FIELDS:

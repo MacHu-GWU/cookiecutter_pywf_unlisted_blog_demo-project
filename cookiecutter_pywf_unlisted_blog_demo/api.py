@@ -19,7 +19,7 @@ from .constants import TOC_ENTRY_FORMAT
 from .constants import INDEX_HTML_FILENAME
 from .constants import RAW_MD_FILENAME
 from .constants import AI_READER_BASE_URL
-from .constants import DERIVED_METADATA_KEYS
+from .constants import LOCAL_LINK_MARKER
 from .constants import MetadataKeyEnum
 from .constants import EnvVarNameEnum
 from .logger import logger
@@ -103,9 +103,11 @@ from .page import PageSpec
 from .page import render_page_header_html
 from .page import render_share_text
 from .page import render_head_html
-from .url_field import read_blog_id
-from .url_field import set_url_line
-from .url_field import sync_url_field
+from .local_link import format_local_link_line
+from .local_link import read_blog_id
+from .local_link import set_local_link
+from .local_link import strip_local_link
+from .local_link import sync_local_link
 from .renderer import ROBOTS_META_CONTENT
 from .renderer import REFERRER_META_CONTENT
 from .renderer import strip_frontmatter

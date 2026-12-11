@@ -100,15 +100,13 @@ class BaseMetadata(BaseModel):
     YAML front matter fields shared by SubGroup and Blog.
 
     Everything structured about a document lives here; the markdown body holds
-    only what the author writes. ``url``, the page's own public link, is a copy
-    for people reading the file; the build writes it (see :mod:`.url_field`)
-    and always derives the link from ``blog_id`` and the config instead of
-    reading it.
+    only what the author writes. The public link is not a field: it is
+    derived from ``blog_id`` and the config, and the build writes it into the
+    body as the local link line (see :mod:`.local_link`).
     """
 
     # fmt: off
     blog_id: DocField[str] = DocField()  #: Permanent random ID.
-    url: DocField[str] = DocField()  #: Own public link, written by the build.
     description: DocField[str] = DocField()  #: One or two sentences on what the document covers.
     created_at: DocField[date] = DocField()  #: Day the document was created.
     updated_at: DocField[date] = DocField()  #: Last day the body changed.

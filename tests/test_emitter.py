@@ -97,22 +97,6 @@ class TestEmitBlogFrontmatter:
             "---\n"
         )
 
-    def test_url_kept_bare_right_below_blog_id(self):
-        """Emitter write-backs (repair, update-subgroup, migrate) keep ``url``."""
-        url = "https://blogs.example.com/blogs/E3Wq8VmFdVcSgCCU/index.html"
-        text = (
-            "---\n"
-            'description: "d"\n'
-            f"url: {url}\n"
-            "blog_id: E3Wq8VmFdVcSgCCU\n"
-            "---\n\n# 标题\n"
-        )
-        result = emit_blog(parse_blog(text))
-        assert result.startswith(
-            f'---\nblog_id: E3Wq8VmFdVcSgCCU\nurl: {url}\ndescription: "d"\n---\n'
-        )
-        assert emit_blog(parse_blog(result)) == result
-
     def test_missing_fields_omitted(self, tmp_path):
         assert "author:" not in _assert_emit("blog_no_author", tmp_path)
         assert "description:" not in _assert_emit("blog_no_description", tmp_path)

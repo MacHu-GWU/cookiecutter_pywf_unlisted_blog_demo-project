@@ -23,8 +23,8 @@ Design contract (see ``docs/source/04-Design/index.rst``):
   uploaded later overwrites the earlier one. That is data corruption, so the run
   must stop before any write.
 
-- Only ``blog_id`` is repaired. The ``url`` line is the build's job
-  (:func:`~.url_field.sync_url_field`): a document without a VALID
+- Only ``blog_id`` is repaired. The local link line is the build's job
+  (:func:`~.local_link.sync_local_link`): a document without a VALID
   ``blog_id`` has no link yet.
 
 - Write-back goes through the emitter: the front matter is normalized, the body

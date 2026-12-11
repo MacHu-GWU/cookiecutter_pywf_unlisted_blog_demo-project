@@ -93,7 +93,7 @@ Download = "https://pypi.org/pypi/cookiecutter-pywf-unlisted-blog-demo#files"
 
 # Read: https://packaging.python.org/en/latest/guides/writing-pyproject-toml/#creating-executable-scripts
 [project.scripts]
-ubdemo = "cookiecutter_pywf_unlisted_blog_demo.cli:main"
+ulblog = "cookiecutter_pywf_unlisted_blog_demo.cli:main"
 
 [tool.setuptools.package-data]
 cookiecutter_pywf_unlisted_blog_demo = [

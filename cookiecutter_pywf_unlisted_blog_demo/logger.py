@@ -7,9 +7,9 @@ Output goes **to stderr**: the CLI keeps ``stdout`` strictly as the result chann
 (``json.dumps`` output), so verbose progress logs and JSON results are fully
 separated at the shell level:
 
-- ``ubdemo <cmd> --verbose --no-print-json``: stdout stays clean; read stderr.
-- ``ubdemo <cmd> > out.json``: stdout goes to the file, stderr stays on the terminal.
-- ``ubdemo <cmd> 2>/dev/null | jq``: stderr is dropped, jq parses stdout.
+- ``ulblog <cmd> --verbose --no-print-json``: stdout stays clean; read stderr.
+- ``ulblog <cmd> > out.json``: stdout goes to the file, stderr stays on the terminal.
+- ``ulblog <cmd> 2>/dev/null | jq``: stderr is dropped, jq parses stdout.
 """
 
 from __future__ import annotations

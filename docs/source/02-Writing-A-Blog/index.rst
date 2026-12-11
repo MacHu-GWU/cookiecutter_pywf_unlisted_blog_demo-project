@@ -2,7 +2,7 @@
 
 Writing a Blog
 ==============================================================================
-Each level of the content tree has one ``README.md`` with a fixed shape. ``mise run ubdemo-check-all`` checks it, and ``ubdemo log <path>`` shows which field is missing or invalid.
+Each level of the content tree has one ``README.md`` with a fixed shape. ``mise run ulblog-check-all`` checks it, and ``ulblog log <path>`` shows which field is missing or invalid.
 
 
 Folder Names
@@ -41,10 +41,7 @@ Everything structured lives in the **YAML front matter**; the markdown after it 
       - Who writes it
     * - ``blog_id``
       - 16-character random ID, the page's address. Bare value. Never changed once set: readers may hold the link.
-      - ``ubdemo init`` or ``mise run ubdemo-repair-blog-ids-real-run``
-    * - ``url``
-      - The page's own public link, so you see it when you open the file locally. Bare value, right below ``blog_id``.
-      - the build only; never by hand
+      - ``ulblog init`` or ``mise run ulblog-repair-blog-ids-real-run``
     * - ``description``
       - One or two sentences on what the post covers. Shown under the title and used as the page's link preview text.
       - you; ``init`` writes it empty and ``check`` reports it until filled
@@ -59,7 +56,7 @@ Everything structured lives in the **YAML front matter**; the markdown after it 
       - you
 
 - Keep the order above; the tools write the fields in this order. Quote text and dates with double quotes.
-- **The** ``url`` **line is written by the build.** The link is ``https://<domain>/<prefix>/<blog_id>/index.html``. Every build writes it right below ``blog_id``, refreshed from the current domain and prefix, so it never goes stale. It is there for you, when you open the README in an editor or a file search; the build itself always derives the link from ``blog_id``. A post not built yet has no ``url``, and that is fine; ``ubdemo build-blog-url <blog_id>`` prints the link meanwhile.
+- **The local link line is written by the build.** The page's link is ``https://<domain>/<prefix>/<blog_id>/index.html``. Every build writes it right below the H1 of the README as ``🔗 <https://...> <!-- local-link -->``, refreshed from the current domain and prefix, so it never goes stale. It is there for you: Quick Look, VS Code, Typora and GitHub show it as a clickable link, and the comment is invisible. It is never published: the build removes it from ``index.html`` and ``index.md``. A post not built yet has no such line, and that is fine; ``ulblog build-blog-url <blog_id>`` prints the link meanwhile. Don't write or edit it by hand.
 - **Headings:** exactly one H1, right after the front matter; H2 numbered as ``## 1. Title``, with a ``---`` line between H2 sections; H3 for subsections; no H4 or deeper. The page's table of contents lists the H2 headings only.
 
 
@@ -82,7 +79,7 @@ A Subgroup ``README.md``
 
     - [示例文章一: Markdown 渲染特性一览](https://.../KiD5drreWe3gqKtd/index.html)
 
-The same fields as a blog, without ``author``. ``## 文章目录`` is always the last section. ``mise run ubdemo-update-subgroup-real-run`` rewrites it from the posts in the subgroup, in folder order, deriving each link from the post's ``blog_id``; never edit it by hand. A post without a valid ``blog_id`` or H1 is left out.
+The same fields as a blog, without ``author``. ``## 文章目录`` is always the last section. ``mise run ulblog-update-subgroup-real-run`` rewrites it from the posts in the subgroup, in folder order, deriving each link from the post's ``blog_id``; never edit it by hand. A post without a valid ``blog_id`` or H1 is left out.
 
 
 A Group ``README.md``
@@ -99,7 +96,7 @@ The renderer (:mod:`cookiecutter_pywf_unlisted_blog_demo.renderer`) is a thin la
 - Blockquotes, including nested ones.
 - Tables.
 - Fenced code blocks. With a language tag they are highlighted by Pygments, with line numbers, a language label and a Copy button. Without a tag they render as plain text.
-- ``mermaid`` blocks, kept as source and drawn in the browser by mermaid.js 11 from a CDN. Run ``mise run ubdemo-check-mermaid`` to validate them; a label with brackets or parentheses must be quoted.
+- ``mermaid`` blocks, kept as source and drawn in the browser by mermaid.js 11 from a CDN. Run ``mise run ulblog-check-mermaid`` to validate them; a label with brackets or parentheses must be quoted.
 - Images, referenced by a relative path to a file next to ``README.md``, for example ``![图](architecture.svg)``. Use ``.png``, ``.jpg``, ``.jpeg``, ``.webp`` or ``.svg``, already compressed; the build copies them as they are.
 - Hand-written companion pages named ``*-viz.html``, copied next to the post. Keep them self-contained, and link only back to ``index.html``.
 
@@ -125,7 +122,7 @@ Never write these in ``README.md``; the build generates them from the front matt
 
 - **About the AI 伴读 link.** It opens a page that hands a ready-made prompt to Claude, ChatGPT, Gemini or another chatbot. On a blog page the prompt asks the chatbot to read that post's raw markdown and guide the reader through it; on a subgroup page it lists the raw markdown of every post in the series (the same posts as ``文章目录``) and asks for a guided tour of the whole series. ``check`` reports a hand-written AI reader link in the body as an error.
 
-Next to each ``index.html`` the build also publishes ``index.md``, a byte-for-byte copy of ``README.md``. Chatbots and agents read it instead of the HTML. Nothing else ending in ``.md`` is ever published, so planning notes such as ``_plan.md`` stay on your machine.
+Next to each ``index.html`` the build also publishes ``index.md``, a copy of ``README.md`` without the local link line. Chatbots and agents read it instead of the HTML. Nothing else ending in ``.md`` is ever published, so planning notes such as ``_plan.md`` stay on your machine.
 
 
 Moving From the Old Format
@@ -134,8 +131,8 @@ Earlier versions kept the metadata in a blockquote under the H1 (``> - **主题*
 
 .. code-block:: console
 
-    $ mise run ubdemo-migrate-metadata              # list the files still in the old format
-    $ mise run ubdemo-migrate-metadata-real-run     # convert them
+    $ mise run ulblog-migrate-metadata              # list the files still in the old format
+    $ mise run ulblog-migrate-metadata-real-run     # convert them
 
 主题 becomes ``description``, 作者 becomes ``author``, 更新时间 fills both ``created_at`` and ``updated_at``, and 本文链接 is dropped. A subgroup's old hand-written AI reading line above ``## 文章目录`` is dropped too. Files already in the new format are left alone, so running it twice is safe.
 

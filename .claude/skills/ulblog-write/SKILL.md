@@ -1,5 +1,5 @@
 ---
-name: ubdemo-write
+name: ulblog-write
 description: 写系列里的一篇博文。默认从 subgroup 的 _plan.md 里挑一篇按规划写并回写状态，也支持写没有规划的独立单篇。当用户要续写系列里的下一篇、写指定序号的一篇、或重写某一篇时使用。触发词例如「写下一篇」「把 05 写了」「按规划写这个系列」。
 argument-hint: "[<group>/<subgroup>，或篇目序号，或主题]"
 allowed-tools:
@@ -10,18 +10,18 @@ allowed-tools:
   - Grep
   - AskUserQuestion
   - Skill
-  - Bash(.venv/bin/ubdemo list *)
-  - Bash(.venv/bin/ubdemo log *)
-  - Bash(.venv/bin/ubdemo check *)
-  - Bash(.venv/bin/ubdemo init *)
-  - Bash(mise run ubdemo-check-*)
-  - Bash(mise run ubdemo-repair-blog-ids*)
-  - Bash(mise run ubdemo-update-subgroup*)
+  - Bash(.venv/bin/ulblog list *)
+  - Bash(.venv/bin/ulblog log *)
+  - Bash(.venv/bin/ulblog check *)
+  - Bash(.venv/bin/ulblog init *)
+  - Bash(mise run ulblog-check-*)
+  - Bash(mise run ulblog-repair-blog-ids*)
+  - Bash(mise run ulblog-update-subgroup*)
 ---
 
 # 写系列里的一篇
 
-**前置加载：** 先加载 `/ubdemo-blog-standard`。写之前必读 [02-document-contract.md](../ubdemo-blog-standard/references/02-document-contract.md)、[03-heading.md](../ubdemo-blog-standard/references/03-heading.md)、[04-writing-style.md](../ubdemo-blog-standard/references/04-writing-style.md)。**本文只讲流程，判据全在那几份 reference 里。**
+**前置加载：** 先加载 `/ulblog-blog-standard`。写之前必读 [02-document-contract.md](../ulblog-blog-standard/references/02-document-contract.md)、[03-heading.md](../ulblog-blog-standard/references/03-heading.md)、[04-writing-style.md](../ulblog-blog-standard/references/04-writing-style.md)。**本文只讲流程，判据全在那几份 reference 里。**
 
 目标：`$ARGUMENTS`。
 
@@ -35,8 +35,8 @@ allowed-tools:
 
 **没有规划。**
 
-- 彼此无关的独立单篇：走 `/ubdemo-write-blog`，它带头脑风暴。
-- 成系列但还没规划：**停下来建议用户先跑 `/ubdemo-plan`**。没有规划就写系列，写到第四五篇一定会发现前面几篇的水位和术语对不上。
+- 彼此无关的独立单篇：走 `/ulblog-write-blog`，它带头脑风暴。
+- 成系列但还没规划：**停下来建议用户先跑 `/ulblog-plan`**。没有规划就写系列，写到第四五篇一定会发现前面几篇的水位和术语对不上。
 
 ---
 
@@ -58,7 +58,7 @@ allowed-tools:
 新篇推荐先用 init 生成文件头，`description` 直接抄 `_plan.md` 里这一篇那句：
 
 ```bash
-.venv/bin/ubdemo init blog blogs/<group>/<subgroup>/<NN>-<slug> --description="<_plan.md 里的 description>"
+.venv/bin/ulblog init blog blogs/<group>/<subgroup>/<NN>-<slug> --description="<_plan.md 里的 description>"
 ```
 
 照 reference 做，这里只重申最容易漏的：
@@ -67,8 +67,8 @@ allowed-tools:
 - `description` 抄 `_plan.md` 里那句，改动了就回写规划文件。
 - **重写已有的一篇**：正文改了就把 `updated_at` 改成今天，`created_at` 和 `blog_id` 不动。
 - H1 下面直接是正文。不要手写作者、日期、本文链接、AI 伴读链接，页面头部和 AI 伴读由构建生成。
-- 承上启下只有递进型系列才做，罗列型不要硬加。判据见 [09-series-revision.md](../ubdemo-blog-standard/references/09-series-revision.md) 1.1。
-- 默认不手写跨篇链接（建议，不是硬规则），见 [04-writing-style.md](../ubdemo-blog-standard/references/04-writing-style.md) 第 6 节。
+- 承上启下只有递进型系列才做，罗列型不要硬加。判据见 [09-series-revision.md](../ulblog-blog-standard/references/09-series-revision.md) 1.1。
+- 默认不手写跨篇链接（建议，不是硬规则），见 [04-writing-style.md](../ulblog-blog-standard/references/04-writing-style.md) 第 6 节。
 
 **「讲述顺序」是逻辑不是骨架**，H2 怎么切由你写的时候定。
 
@@ -77,11 +77,11 @@ allowed-tools:
 ## 4. 检查
 
 ```bash
-.venv/bin/ubdemo log blogs/<group>/<subgroup>/<NN>-<slug>/README.md
-mise run ubdemo-check-mermaid blogs/<group>/<subgroup>/<NN>-<slug>
+.venv/bin/ulblog log blogs/<group>/<subgroup>/<NN>-<slug>/README.md
+mise run ulblog-check-mermaid blogs/<group>/<subgroup>/<NN>-<slug>
 ```
 
-字段全部 VALID（手写新文件时留空的 `blog_id` 为 MISSING 是唯一例外，repair 后就好）；mermaid 校验退出码必须是 0。然后逐项过 [11-checklist.md](../ubdemo-blog-standard/references/11-checklist.md)，不符合的主动改。
+字段全部 VALID（手写新文件时留空的 `blog_id` 为 MISSING 是唯一例外，repair 后就好）；mermaid 校验退出码必须是 0。然后逐项过 [11-checklist.md](../ulblog-blog-standard/references/11-checklist.md)，不符合的主动改。
 
 ---
 
@@ -94,11 +94,11 @@ mise run ubdemo-check-mermaid blogs/<group>/<subgroup>/<NN>-<slug>
 索引页可以现在更新，也可以攒到统稿。用户同意后跑（只改本地文件，顺序不能反）：
 
 ```bash
-mise run ubdemo-repair-blog-ids-real-run && mise run ubdemo-update-subgroup-real-run
+mise run ulblog-repair-blog-ids-real-run && mise run ulblog-update-subgroup-real-run
 ```
 
 ## 不做的事
 
-- 不动其他篇。发现别篇有问题记进待办，那是 `/ubdemo-revise` 的活。
-- 不重排篇目。那是 `/ubdemo-plan` 的活。
-- 不跑 build 和任何发布到 R2 的命令。要发布，交给 `/ubdemo-cloud-maintain`。
+- 不动其他篇。发现别篇有问题记进待办，那是 `/ulblog-revise` 的活。
+- 不重排篇目。那是 `/ulblog-plan` 的活。
+- 不跑 build 和任何发布到 R2 的命令。要发布，交给 `/ulblog-cloud-maintain`。

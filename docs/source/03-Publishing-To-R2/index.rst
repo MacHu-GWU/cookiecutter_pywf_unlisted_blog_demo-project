@@ -20,18 +20,18 @@ One-Time Setup
 
    .. code-block:: toml
 
-       UBDEMO_R2_BUCKET_NAME = "ubdemo-seed-bucket"
-       UBDEMO_R2_DOMAIN_NAME = "ubdemo-blogs.example.com"   # the r2.dev host or your custom domain
-       UBDEMO_R2_PREFIX_NAME = "ubdemo-prefix/blogs"
-       UBDEMO_R2_ACCESS_KEY = "{{ exec(command='uvx --from home-secret-toml hst get PLACEHOLDER 2>/dev/null || true') }}"
-       UBDEMO_R2_SECRET_KEY = "{{ exec(command='uvx --from home-secret-toml hst get PLACEHOLDER 2>/dev/null || true') }}"
-       UBDEMO_R2_ENDPOINT = "{{ exec(command='uvx --from home-secret-toml hst get PLACEHOLDER 2>/dev/null || true') }}"
+       ULBLOG_R2_BUCKET_NAME = "ubdemo-seed-bucket"
+       ULBLOG_R2_DOMAIN_NAME = "ubdemo-blogs.example.com"   # the r2.dev host or your custom domain
+       ULBLOG_R2_PREFIX_NAME = "ubdemo-prefix/blogs"
+       ULBLOG_R2_ACCESS_KEY = "{{ exec(command='uvx --from home-secret-toml hst get PLACEHOLDER 2>/dev/null || true') }}"
+       ULBLOG_R2_SECRET_KEY = "{{ exec(command='uvx --from home-secret-toml hst get PLACEHOLDER 2>/dev/null || true') }}"
+       ULBLOG_R2_ENDPOINT = "{{ exec(command='uvx --from home-secret-toml hst get PLACEHOLDER 2>/dev/null || true') }}"
 
-   Every object goes under ``<prefix>/<blog_id>/`` in the bucket, and every public URL is ``https://<domain>/<prefix>/<blog_id>/index.html``. Changing the domain or prefix later is safe: no README stores a public link except the generated ``文章目录``, so run ``mise run ubdemo-update-subgroup-real-run``, then rebuild and publish.
+   Every object goes under ``<prefix>/<blog_id>/`` in the bucket, and every public URL is ``https://<domain>/<prefix>/<blog_id>/index.html``. Changing the domain or prefix later is safe: no README stores a public link except the generated ``文章目录``, so run ``mise run ulblog-update-subgroup-real-run``, then rebuild and publish.
 
-   The variables exist only inside mise, so run commands as ``mise run <task>`` or ``mise exec -- .venv/bin/ubdemo ...``. A command that needs a value that is not set stops and names the missing variable. The ``domain``, ``prefix`` and ``bucket`` can also be overridden per command with ``--domain``, ``--prefix`` and ``--bucket``; the credentials cannot, so they never appear on a command line.
+   The variables exist only inside mise, so run commands as ``mise run <task>`` or ``mise exec -- .venv/bin/ulblog ...``. A command that needs a value that is not set stops and names the missing variable. The ``domain``, ``prefix`` and ``bucket`` can also be overridden per command with ``--domain``, ``--prefix`` and ``--bucket``; the credentials cannot, so they never appear on a command line.
 
-4. **The prefix is both the key prefix and the URL path.** ``UBDEMO_R2_PREFIX_NAME`` is used for the bucket keys and for the public links alike, so the public path is exactly the bucket prefix. Choose a prefix you are happy to show in readers' links. Serving a different public path (for example ``/blogs/`` for a bucket prefix ``public-blogs/``) would need a Cloudflare Transform Rule plus a separate URL prefix setting, which this project does not have.
+4. **The prefix is both the key prefix and the URL path.** ``ULBLOG_R2_PREFIX_NAME`` is used for the bucket keys and for the public links alike, so the public path is exactly the bucket prefix. Choose a prefix you are happy to show in readers' links. Serving a different public path (for example ``/blogs/`` for a bucket prefix ``public-blogs/``) would need a Cloudflare Transform Rule plus a separate URL prefix setting, which this project does not have.
 
 
 The Pipeline
@@ -44,28 +44,28 @@ The Pipeline
       - Real run
       - What it changes
     * - Assign missing ``blog_id``
-      - ``ubdemo-repair-blog-ids``
-      - ``ubdemo-repair-blog-ids-real-run``
+      - ``ulblog-repair-blog-ids``
+      - ``ulblog-repair-blog-ids-real-run``
       - local ``README.md`` files
     * - Regenerate ``文章目录``
-      - ``ubdemo-update-subgroup``
-      - ``ubdemo-update-subgroup-real-run``
+      - ``ulblog-update-subgroup``
+      - ``ulblog-update-subgroup-real-run``
       - local subgroup ``README.md`` files
     * - Build HTML
-      - ``ubdemo-build``
-      - ``ubdemo-build-real-run``
+      - ``ulblog-build``
+      - ``ulblog-build-real-run``
       - ``tmp/blogs/``
     * - Upload
-      - ``ubdemo-publish``
-      - ``ubdemo-publish-real-run``
+      - ``ulblog-publish``
+      - ``ulblog-publish-real-run``
       - the bucket: uploads only, never deletes
     * - All of the above, in order
-      - ``ubdemo-all``
-      - ``ubdemo-all-real-run``
+      - ``ulblog-all``
+      - ``ulblog-all-real-run``
       - all of the above
     * - Remove orphans
-      - ``ubdemo-delete-orphans``
-      - ``ubdemo-delete-orphans-real-run``
+      - ``ulblog-delete-orphans``
+      - ``ulblog-delete-orphans-real-run``
       - the bucket: **deletes** objects
 
 Each task name is ``mise run <name>``. The dry-run of ``publish`` and ``delete-orphans`` still reads the bucket to compare, so it needs the credentials too.
@@ -74,11 +74,11 @@ A typical release of new posts:
 
 .. code-block:: console
 
-    $ mise run ubdemo-repair-blog-ids-real-run
-    $ mise run ubdemo-update-subgroup-real-run
+    $ mise run ulblog-repair-blog-ids-real-run
+    $ mise run ulblog-update-subgroup-real-run
     $ git add blogs && git commit -m "Add new posts"
-    $ mise run ubdemo-all            # read the report
-    $ mise run ubdemo-all-real-run
+    $ mise run ulblog-all            # read the report
+    $ mise run ulblog-all-real-run
 
 
 How Upload Works
@@ -95,7 +95,7 @@ Removing Orphans
 ------------------------------------------------------------------------------
 When you delete a post or replace an image, the old objects stay in the bucket. ``delete-orphans`` lists every object under the prefix that has no counterpart in ``tmp/blogs/`` and, in the real run, deletes them in batches of 1000.
 
-Always run ``mise run ubdemo-build-real-run`` first. If ``tmp/blogs/`` holds no ``index.html`` at all, the command refuses to continue, because every remote object would look like an orphan. A deleted post's link stops working for every reader who has it, and its ``blog_id`` must never be given to another post.
+Always run ``mise run ulblog-build-real-run`` first. If ``tmp/blogs/`` holds no ``index.html`` at all, the command refuses to continue, because every remote object would look like an orphan. A deleted post's link stops working for every reader who has it, and its ``blog_id`` must never be given to another post.
 
 
 Output for Scripts and Agents

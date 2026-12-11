@@ -229,7 +229,7 @@ def _validate_dir_built(dir_built: Path) -> None:
     if not dir_built.exists():
         raise FileNotFoundError(
             f"built directory does not exist: {dir_built} "
-            f"(did you run `ubdemo build --real-run` first?)"
+            f"(did you run `ulblog build --real-run` first?)"
         )
     if not dir_built.is_dir():
         raise NotADirectoryError(f"built path is not a directory: {dir_built}")
@@ -508,7 +508,7 @@ def _delete_r2_orphans_impl(
         raise BuildArtifactsMissingError(
             f"🚨 No `index.html` found under {dir_built}. "
             f"Build artifacts appear to be missing, which usually means "
-            f"`ubdemo build --real-run` has not been run yet. "
+            f"`ulblog build --real-run` has not been run yet. "
             f"Refusing to compute / delete orphans, because an empty local "
             f"snapshot would mark every remote object as an orphan and "
             f"wipe the bucket. "

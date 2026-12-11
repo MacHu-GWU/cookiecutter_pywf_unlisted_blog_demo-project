@@ -98,8 +98,8 @@ def _format_field(key: MetadataKeyEnum, field: DocField) -> str | None:
     """
     One front matter line, or ``None`` to leave the key out.
 
-    - VALID: the canonical form. ``blog_id`` and ``url`` are bare values;
-      text and dates are double-quoted.
+    - VALID: the canonical form. ``blog_id`` is a bare value; text and dates
+      are double-quoted.
     - INVALID: the original text, quoted, so a write-back never destroys what
       the author typed.
     - MISSING: left out, except ``blog_id``, which is always written (empty
@@ -107,7 +107,7 @@ def _format_field(key: MetadataKeyEnum, field: DocField) -> str | None:
     """
     if field.is_valid:
         value = field.value
-        if key in (MetadataKeyEnum.blog_id, MetadataKeyEnum.url):
+        if key is MetadataKeyEnum.blog_id:
             return f"{key.value}: {value}"
         if hasattr(value, "isoformat"):
             return f"{key.value}: {_quote(value.isoformat())}"

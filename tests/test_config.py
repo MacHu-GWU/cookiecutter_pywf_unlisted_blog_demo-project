@@ -80,10 +80,10 @@ class TestRequire:
         with pytest.raises(ConfigError) as e:
             config.require_r2()
         message = str(e.value)
-        assert "UBDEMO_R2_ACCESS_KEY" in message
-        assert "UBDEMO_R2_SECRET_KEY" in message
-        assert "UBDEMO_R2_ENDPOINT" in message
-        assert "UBDEMO_R2_BUCKET_NAME" not in message
+        assert "ULBLOG_R2_ACCESS_KEY" in message
+        assert "ULBLOG_R2_SECRET_KEY" in message
+        assert "ULBLOG_R2_ENDPOINT" in message
+        assert "ULBLOG_R2_BUCKET_NAME" not in message
 
     def test_config_error_is_value_error(self):
         assert issubclass(ConfigError, ValueError)

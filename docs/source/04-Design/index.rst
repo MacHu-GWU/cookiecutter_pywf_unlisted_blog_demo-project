@@ -49,7 +49,7 @@ Locally, ``blogs/`` keeps meaningful structure for the author. Remotely, all of 
 
 Raw Markdown and the AI Reader
 ------------------------------------------------------------------------------
-Each page directory also holds ``index.md``, a verbatim copy of the source ``README.md``, and each page carries an "AI 伴读" link. Neither widens what a link reveals:
+Each page directory also holds ``index.md``, a copy of the source ``README.md`` minus its local link line, and each page carries an "AI 伴读" link. Neither widens what a link reveals:
 
 - ``index.md`` sits under the same unguessable ``blog_id`` as ``index.html`` and holds the same text. A blog's markdown links to no other post; a subgroup's lists exactly the posts its page already lists.
 - The AI reader link carries its prompt in the URL fragment, which browsers never send to a server, and the page sends no ``Referer``. A blog's prompt names only that post's ``index.md``; a subgroup's names only the posts of that series.
@@ -57,7 +57,7 @@ Each page directory also holds ``index.md``, a verbatim copy of the source ``REA
 
 Prompts point at the markdown, not the HTML: a chatbot reads plain text more reliably and more cheaply. The tests check all three points on every run.
 
-**The** ``url`` **line.** Each source ``README.md`` carries its own public link in the front matter, so the page's address shows when the file is opened in an editor or found by a desktop file search; no separate index or search app is needed. A stored copy can go stale, so no person writes it: every build rewrites it from ``blog_id`` and the current domain and prefix, right below ``blog_id``, and nothing reads it back. It also reaches the published ``index.md``, which is harmless: it is the link of that same page.
+**The local link line.** Each source ``README.md`` carries its own public link right below the H1, ``🔗 <https://...> <!-- local-link -->``, so the page's address shows, clickable, when the file is opened in a markdown previewer or found by a desktop file search; no separate index or search app is needed. It sits in the body because previewers show front matter values as plain text. A stored copy can go stale, so no person writes it: every build rewrites it from ``blog_id`` and the current domain and prefix, and nothing reads it back. It is local only: the build strips it before rendering ``index.html`` and writing ``index.md``.
 
 
 The ``blog_id``
@@ -70,7 +70,7 @@ A ``blog_id`` is the permanent identity of a post or a subgroup. It is decoupled
 
 **The choice: 16 characters from a 57-character alphabet**, in the style of a video ID. Start from base62 (``0-9A-Za-z``) and drop the characters that are easy to confuse: ``0`` and ``1`` among digits, ``l`` and ``o`` among lowercase letters, ``O`` among uppercase. That leaves 8 + 24 + 25 = 57 characters, and 16 × log\ :sub:`2`\ (57) ≈ 93 bits, far beyond brute force. Two bits are given up so that a reader who reads a link aloud or copies it by hand does not mix up characters.
 
-IDs are generated with :mod:`secrets`, never by hand: ``mise run ubdemo-repair-blog-ids-real-run`` fills in every missing or invalid ``blog_id``, leaves every valid one untouched, and refuses to run if two files share a ``blog_id``. There is no registry of retired IDs; with 93 bits of entropy a collision with a retired ID is not a practical risk.
+IDs are generated with :mod:`secrets`, never by hand: ``mise run ulblog-repair-blog-ids-real-run`` fills in every missing or invalid ``blog_id``, leaves every valid one untouched, and refuses to run if two files share a ``blog_id``. There is no registry of retired IDs; with 93 bits of entropy a collision with a retired ID is not a practical risk.
 
 
 Images
@@ -80,7 +80,7 @@ Images are files: they go in the post's folder and are copied to its ``<blog_id>
 
 Where the Index Lives
 ------------------------------------------------------------------------------
-The author needs a full index: how many posts, which series, what is published. That index must never be in the bucket, because it is exactly the systematic entry point the design avoids. It stays local: ``README.md`` files in the repository, and ``mise run ubdemo-generate-index``, which writes ``tmp/blog-index.md``. If one reader needs a curated bundle, make a subgroup for it: its page has its own unguessable ``blog_id`` and lists only the chosen posts.
+The author needs a full index: how many posts, which series, what is published. That index must never be in the bucket, because it is exactly the systematic entry point the design avoids. It stays local: ``README.md`` files in the repository, and ``mise run ulblog-generate-index``, which writes ``tmp/blog-index.md``. If one reader needs a curated bundle, make a subgroup for it: its page has its own unguessable ``blog_id`` and lists only the chosen posts.
 
 
 Terms

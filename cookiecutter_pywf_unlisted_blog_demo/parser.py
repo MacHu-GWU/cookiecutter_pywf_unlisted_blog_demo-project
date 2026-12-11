@@ -28,6 +28,7 @@ from .constants import BLOG_ID_LENGTH
 from .constants import FRONTMATTER_DELIMITER
 from .constants import INDEX_PAGE_TOC_HEADING
 from .constants import MetadataKeyEnum
+from .local_link import strip_local_link
 from .models import BlogDoc
 from .models import BlogMetadata
 from .models import BlogProperty
@@ -223,7 +224,7 @@ def _build_h1(raw: str | None) -> DocField[str]:
 
 
 def _build_nonempty_str(raw: T.Any, name: str) -> DocField[str]:
-    """Generic builder for non-empty string fields (url, description, author)."""
+    """Generic builder for non-empty string fields (description, author)."""
     if raw is None:
         return DocField(status=FieldStatusEnum.MISSING)
     if not isinstance(raw, str):
@@ -254,7 +255,6 @@ def _metadata_kwargs(raw: _RawParts, with_author: bool) -> dict[str, DocField]:
     """Build every metadata field from the front matter."""
     keys = [
         MetadataKeyEnum.blog_id,
-        MetadataKeyEnum.url,
         MetadataKeyEnum.description,
         MetadataKeyEnum.created_at,
         MetadataKeyEnum.updated_at,
@@ -268,9 +268,6 @@ def _metadata_kwargs(raw: _RawParts, with_author: bool) -> dict[str, DocField]:
     kwargs: dict[str, DocField] = {
         MetadataKeyEnum.blog_id.value: _build_blog_id(
             fm.get(MetadataKeyEnum.blog_id.value)
-        ),
-        MetadataKeyEnum.url.value: _build_nonempty_str(
-            fm.get(MetadataKeyEnum.url.value), "url"
         ),
         MetadataKeyEnum.description.value: _build_nonempty_str(
             fm.get(MetadataKeyEnum.description.value), "description"
@@ -292,14 +289,17 @@ def _metadata_kwargs(raw: _RawParts, with_author: bool) -> dict[str, DocField]:
 def _build_body(raw: str) -> DocField[str]:
     """
     Body field: VALID if it has any non-blank text, MISSING otherwise (a body
-    that is only blank lines counts as empty).
+    that is only blank lines, or only the build's local link line, counts as
+    empty; the text is still kept, so a write-back does not drop the link).
 
     INVALID if it contains a hand-written AI reader link: the build adds that
     link to every page, so one in the source would show up twice and go stale.
     The value is kept, so the emitter writes the body back unchanged.
     """
-    if not raw.strip():
-        return DocField(status=FieldStatusEnum.MISSING)
+    if not strip_local_link(raw).strip():
+        if not raw.strip():
+            return DocField(status=FieldStatusEnum.MISSING)
+        return DocField(status=FieldStatusEnum.MISSING, raw=raw, value=raw)
     if AI_READER_BASE_URL in raw:
         return DocField(
             status=FieldStatusEnum.INVALID,

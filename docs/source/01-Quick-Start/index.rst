@@ -13,7 +13,7 @@ Install
 
     $ mise run inst
 
-This creates ``.venv/`` and installs the ``ubdemo`` command line tool into ``.venv/bin/``.
+This creates ``.venv/`` and installs the ``ulblog`` command line tool into ``.venv/bin/``.
 
 
 The Content Tree
@@ -44,25 +44,25 @@ Create the folders and their ``README.md`` files with the CLI. The subgroup and 
 
 .. code-block:: console
 
-    $ .venv/bin/ubdemo init group blogs/my-group
-    $ .venv/bin/ubdemo init subgroup blogs/my-group/my-series --description="这个系列讲什么."
-    $ .venv/bin/ubdemo init blog blogs/my-group/my-series/01-my-first-post --author="Your Name" --description="这篇讲什么."
+    $ .venv/bin/ulblog init group blogs/my-group
+    $ .venv/bin/ulblog init subgroup blogs/my-group/my-series --description="这个系列讲什么."
+    $ .venv/bin/ulblog init blog blogs/my-group/my-series/01-my-first-post --author="Your Name" --description="这篇讲什么."
 
 Edit the H1 and write the body (see :ref:`writing-a-blog`), then bring the local files up to date and check them:
 
 .. code-block:: console
 
-    $ mise run ubdemo-repair-blog-ids-real-run      # assign a blog_id where it is missing
-    $ mise run ubdemo-update-subgroup-real-run      # regenerate each subgroup's 文章目录
-    $ mise run ubdemo-check-all                     # group, subgroup and blog README.md
-    $ mise run ubdemo-check-mermaid                 # mermaid syntax, without a browser
+    $ mise run ulblog-repair-blog-ids-real-run      # assign a blog_id where it is missing
+    $ mise run ulblog-update-subgroup-real-run      # regenerate each subgroup's 文章目录
+    $ mise run ulblog-check-all                     # group, subgroup and blog README.md
+    $ mise run ulblog-check-mermaid                 # mermaid syntax, without a browser
 
 
 Build and Preview
 ------------------------------------------------------------------------------
 .. code-block:: console
 
-    $ mise run ubdemo-build-real-run
+    $ mise run ulblog-build-real-run
 
 The build clears ``tmp/blogs/`` and writes one ``tmp/blogs/<blog_id>/`` per subgroup and per blog: ``index.html``, ``index.md`` (a copy of the source) and the post's images. ``tmp/blogs/`` is a local mirror of the bucket prefix. Open any ``index.html`` in a browser to check it. Publishing is covered in :ref:`publishing-to-r2`.
 
@@ -74,13 +74,13 @@ Useful Read-Only Commands
 
     * - Command
       - What it prints
-    * - ``mise run ubdemo-list-blogs``
+    * - ``mise run ulblog-list-blogs``
       - every group, subgroup and blog
-    * - ``mise run ubdemo-stats``
+    * - ``mise run ulblog-stats``
       - blog and subgroup counts per group
-    * - ``.venv/bin/ubdemo log <path>``
+    * - ``.venv/bin/ulblog log <path>``
       - the parse status of every field of one ``README.md``, as JSON
-    * - ``.venv/bin/ubdemo new-blog-id``
+    * - ``.venv/bin/ulblog new-blog-id``
       - a fresh random ``blog_id``
-    * - ``mise run ubdemo-generate-index``
+    * - ``mise run ulblog-generate-index``
       - a markdown index of every post to ``tmp/blog-index.md`` (local only, never published)

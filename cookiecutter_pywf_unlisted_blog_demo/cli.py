@@ -3,13 +3,13 @@
 """
 CLI of the unlisted blog publishing system.
 
-Invoked as ``ubdemo <sub-command>``. Built on python-fire.
+Invoked as ``ulblog <sub-command>``. Built on python-fire.
 
 Command groups:
 
-- ``ubdemo list groups|subgroups|blogs`` — list the folder structure.
-- ``ubdemo check groups|subgroups|blogs`` — validate README.md files.
-- ``ubdemo init group|subgroup|blog`` — initialize README.md.
+- ``ulblog list groups|subgroups|blogs`` — list the folder structure.
+- ``ulblog check groups|subgroups|blogs`` — validate README.md files.
+- ``ulblog init group|subgroup|blog`` — initialize README.md.
 - Other top-level commands: ``log``, ``build``, ``publish``, ``delete-orphans``,
   ``repair-blog-ids``, ``update-subgroup``, ``generate-index``,
   ``new-blog-id``, ``is-valid-blog-id``, ``build-blog-url``.
@@ -131,7 +131,7 @@ def _exit_on_r2_error(e: ClientError, config: Config) -> None:
     if code == "NoSuchBucket":
         hint = (
             f"R2 says bucket {config.r2_bucket_name!r} does not exist at this endpoint. "
-            "Check that UBDEMO_R2_ENDPOINT is the S3 API endpoint of the account that owns "
+            "Check that ULBLOG_R2_ENDPOINT is the S3 API endpoint of the account that owns "
             "the bucket, as https://<account_id>.r2.cloudflarestorage.com with no "
             "'/<bucket>' path at the end."
         )
@@ -142,8 +142,8 @@ def _exit_on_r2_error(e: ClientError, config: Config) -> None:
         "Unauthorized",
     ):
         hint = (
-            "Check that the R2 API token in UBDEMO_R2_ACCESS_KEY / UBDEMO_R2_SECRET_KEY "
-            "belongs to the same account as UBDEMO_R2_ENDPOINT and has Object Read & Write "
+            "Check that the R2 API token in ULBLOG_R2_ACCESS_KEY / ULBLOG_R2_SECRET_KEY "
+            "belongs to the same account as ULBLOG_R2_ENDPOINT and has Object Read & Write "
             "on this bucket."
         )
     _print_json({"error": code or type(e).__name__, "message": str(e), "hint": hint})
@@ -363,7 +363,7 @@ class InitCli:
 
 
 class Cli:
-    """Entry point of the ubdemo command line."""
+    """Entry point of the ulblog command line."""
 
     def __init__(self):
         self.list = ListCli()
@@ -668,7 +668,7 @@ class Cli:
                         {"md_path": str(s.md_path), "reason": s.reason}
                         for s in report.skipped
                     ],
-                    "url_updated": [str(p) for p in report.url_updated],
+                    "link_updated": [str(p) for p in report.link_updated],
                 }
             )
 

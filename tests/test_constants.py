@@ -40,7 +40,7 @@ def test_copyable_exts_exclude_html():
 
 def test_env_var_names_share_one_prefix():
     for member in EnvVarNameEnum:
-        assert member.value.startswith("UBDEMO_R2_")
+        assert member.value.startswith("ULBLOG_R2_")
 
 
 def test_raw_md_filename():

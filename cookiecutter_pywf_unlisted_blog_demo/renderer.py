@@ -186,14 +186,14 @@ class _FencedCodePreprocessor(Preprocessor):
 class _MermaidExtension(Extension):
     def extendMarkdown(self, md):
         md.preprocessors.register(
-            _MermaidPreprocessor(md), "ubdemo_mermaid", priority=27
+            _MermaidPreprocessor(md), "ulblog_mermaid", priority=27
         )
 
 
 class _FencedCodeExtension(Extension):
     def extendMarkdown(self, md):
         md.preprocessors.register(
-            _FencedCodePreprocessor(md), "ubdemo_fenced_code", priority=26
+            _FencedCodePreprocessor(md), "ulblog_fenced_code", priority=26
         )
 
 
