@@ -8,14 +8,23 @@ Built on the three-level model (Group / SubGroup / Blog) and the parser / emitte
 Scope: the SubGroup and Blog levels (both have a ``blog_id``). The Group level
 is skipped (it has no metadata).
 
-Design contract (see ``docs/source/04-Design/index.rst``):
+Design contract:
 
 - Once a ``blog_id`` is VALID it is **never touched** (it is permanent for life).
-  Only MISSING / INVALID ids get a new ID.
+  Only MISSING ids get a new ID.
 
   **Why:** the blog_id is part of a public URL. Once a search engine has indexed
   it or a reader has bookmarked it, changing the ID turns every old link into a
   404. A VALID ID is therefore a committed contract.
+
+- An INVALID ``blog_id`` **fails fast** with :class:`InvalidBlogIdError`,
+  showing the bad value.
+
+  **Why:** an INVALID id is almost always a published id with a typo (a
+  character added, dropped or swapped). Replacing it would move the post to a
+  new URL, leave the old page live with stale content, and let a later
+  ``delete-orphans`` break every link readers hold. The author restores the
+  old value by hand instead.
 
 - A duplicate ``blog_id`` **fails fast** with :class:`DuplicateBlogIdError`.
 
@@ -107,6 +116,10 @@ class DuplicateBlogIdError(ValueError):
     """Two or more documents share the same VALID ``blog_id``."""
 
 
+class InvalidBlogIdError(ValueError):
+    """One or more documents have an INVALID ``blog_id``; restore it by hand."""
+
+
 # ============================================================================
 # Internal: scanning and shared helpers
 # ============================================================================
@@ -179,6 +192,20 @@ def _format_duplicate_error(by_id: dict[str, list[Path]]) -> str:
     return "\n".join(lines)
 
 
+def _format_invalid_error(invalid: list[_ParsedDoc]) -> str:
+    lines = [
+        "Invalid blog_id: repair never replaces one, because the page may be "
+        "published under the original value. Restore it by hand (see git log), "
+        "or clear the value to get a new blog_id."
+    ]
+    for pd in invalid:
+        lines.append(f"  {pd.path.absolute().as_uri()}")
+        lines.append(
+            f"    blog_id: {pd.blog_id_field.raw!r} ({pd.blog_id_field.error})"
+        )
+    return "\n".join(lines)
+
+
 def _generate_unique_blog_id(taken: set[str]) -> str:
     for _ in range(_MAX_ID_GENERATION_RETRIES):
         bid = new_blog_id()
@@ -228,14 +255,16 @@ def repair_blog_ids(
 ) -> RepairReport:
     """
     Scan every SubGroup and Blog README.md under ``dir_blogs`` and give each
-    MISSING or INVALID ``blog_id`` a new unique one.
+    MISSING ``blog_id`` a new unique one.
 
-    Four stages: scan + parse -> duplicate check -> batch generate -> write back.
+    Four stages: scan + parse -> invalid and duplicate check -> batch generate
+    -> write back. Nothing is written when a check fails.
 
     :param dir_blogs: root directory to scan, defaults to :attr:`PathEnum.dir_blogs`.
     :param real_run: default False means dry-run; only True writes files.
     :param verbose: default False is silent; True prints progress per file.
 
+    :raises InvalidBlogIdError: if a ``blog_id`` is INVALID (never replaced).
     :raises DuplicateBlogIdError: if a ``blog_id`` is duplicated.
     :raises FileNotFoundError: if ``dir_blogs`` does not exist.
     """
@@ -261,7 +290,14 @@ def _repair_impl(
     parsed = _scan_docs(dir_blogs)
     logger.info(f"🔍 found {len(parsed)} documents (subgroup + blog)")
 
-    # === 2. Duplicate detection on VALID ids ===
+    # === 2. INVALID ids and duplicates stop the run before any write ===
+    invalid = [
+        pd
+        for pd in parsed
+        if pd.blog_id_field.is_invalid and frontmatter_error(pd.content) is None
+    ]
+    if invalid:
+        raise InvalidBlogIdError(_format_invalid_error(invalid))
     by_id: dict[str, list[Path]] = {}
     for pd in parsed:
         if pd.blog_id_field.is_valid:

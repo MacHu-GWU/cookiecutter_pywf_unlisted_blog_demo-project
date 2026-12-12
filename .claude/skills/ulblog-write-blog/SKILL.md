@@ -15,8 +15,8 @@ allowed-tools:
   - Bash(.venv/bin/ulblog check *)
   - Bash(.venv/bin/ulblog init *)
   - Bash(mise run ulblog-check-*)
-  - Bash(mise run ulblog-repair-blog-ids*)
-  - Bash(mise run ulblog-update-subgroup*)
+  - Bash(.venv/bin/ulblog repair-blog-ids*)
+  - Bash(mise exec -- .venv/bin/ulblog update-subgroup*)
   - Bash(mise run ulblog-list-*)
 ---
 
@@ -100,12 +100,12 @@ mise run ulblog-check-mermaid blogs/<group>/<subgroup>/<NN>-<slug>
 问用户要不要现在把这篇加进 `## 文章目录`（`blog_id` 还空着的话顺便分配）。用户同意后跑（都只改本地文件，顺序不能反）：
 
 ```bash
-mise run ulblog-repair-blog-ids-real-run
-mise run ulblog-update-subgroup-real-run
+.venv/bin/ulblog repair-blog-ids --real-run
+mise exec -- .venv/bin/ulblog update-subgroup --real-run
 mise run ulblog-check-all
 ```
 
-跑之前可以先跑不带 `-real-run` 的 dry-run 给用户看会改哪些文件。如果目标 subgroup 有 `_plan.md`，把这篇登记进篇目总览表。
+跑之前可以先跑不带 `--real-run` 的 dry-run 给用户看会改哪些文件。repair 报 INVALID 或重复的 `blog_id`（退出码 2）时什么都没写：把坏值列给用户，由用户改回原值，不要换新 id。如果目标 subgroup 有 `_plan.md`，把这篇登记进篇目总览表。
 
 ## 不做的事
 

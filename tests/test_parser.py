@@ -194,6 +194,21 @@ class TestParseBlogFieldInvalid:
         assert "not a string" in f.error
         assert f.raw == "['a', 'b']"
 
+    @pytest.mark.parametrize(
+        "line, status, value",
+        [
+            ("", "valid", False),
+            ("draft: true\n", "valid", True),
+            ("draft: false\n", "valid", False),
+            ("draft: maybe\n", "invalid", None),
+        ],
+    )
+    def test_draft(self, line, status, value):
+        doc = parse_blog(f"---\nblog_id: E3Wq8VmFdVcSgCCU\n{line}---\n\n# T\n")
+        assert doc.metadata.draft.status.value == status
+        assert doc.metadata.draft.value is value
+        assert doc.metadata.is_draft is (value is True)
+
     def test_author_blank(self):
         doc = parse_blog(_read("blog_empty_author.md"))
         assert doc.metadata.author.is_invalid

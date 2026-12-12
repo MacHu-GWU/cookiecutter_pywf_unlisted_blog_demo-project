@@ -15,7 +15,7 @@
 ## 1. 结构
 
 - [ ] 路径符合 `blogs/<group>/<subgroup>/<NN>-<slug>/README.md`，目录名是 H1 的英文 slug。
-- [ ] 文件第一行是 `---`（YAML front matter 起始），字段按 `blog_id`、`description`、`author`、`created_at`、`updated_at` 的顺序排（SubGroup 没有 `author`）。
+- [ ] 文件第一行是 `---`（YAML front matter 起始），字段按 `blog_id`、`description`、`author`、`created_at`、`updated_at` 的顺序排（SubGroup 没有 `author`），可选的 `draft: true` 在最后；要发布的博文没有残留 `draft: true`。
 - [ ] `blog_id`：新博客留空或由 `init` 生成，已有 ID 的**没有被修改过**。
 - [ ] `description` 填了一到两句话，不是 `""`；系列博文和 `_plan.md` 篇目总览表那句一致。
 - [ ] `author` 填了（默认 `UbdemoAuthor`）。

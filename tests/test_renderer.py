@@ -158,6 +158,13 @@ def test_render_lang_label_escaped():
     assert '<span class="code-lang">c++</span>' in html
 
 
+def test_mermaid_script_only_on_pages_with_a_diagram():
+    """mermaid.js comes from a CDN: a page without a diagram must not load it."""
+    assert "mermaid.esm.min.mjs" not in render_markdown_to_html("# T\n\nText.\n")
+    html = render_markdown_to_html("# T\n\n```mermaid\ngraph TD\n  A --> B\n```\n")
+    assert "mermaid.esm.min.mjs" in html
+
+
 def test_render_mermaid_passthrough():
     """```mermaid``` 块必须渲染成 <pre class='mermaid'>, 而不是 codehilite."""
     md = "```mermaid\ngraph TD\n  A --> B\n```\n"

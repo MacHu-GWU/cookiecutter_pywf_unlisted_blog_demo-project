@@ -1,6 +1,6 @@
 # 三种 README 的字段契约
 
-> 管辖范围：YAML front matter、H1、索引页的结构，构建时自动加到页面上的东西，以及可以直接照抄的模板。目录怎么摆见 [01-repository-layout.md](01-repository-layout.md)，正文怎么写见 [04-writing-style.md](04-writing-style.md)。用户文档的对应部分在 `docs/source/02-Writing-A-Blog/index.rst`。
+> 管辖范围：YAML front matter、H1、索引页的结构，构建时自动加到页面上的东西，以及可以直接照抄的模板。目录怎么摆见 [01-repository-layout.md](01-repository-layout.md)，正文怎么写见 [04-writing-style.md](04-writing-style.md)。为什么这样设计见 [00-design.md](00-design.md)。
 
 三种 README.md 对应三种层级，格式各不相同。合规与否以 `mise run ulblog-check-all` 为准，单个文件哪个字段出了问题用 `.venv/bin/ulblog log <path>` 看。
 
@@ -49,7 +49,7 @@ updated_at: "2026-11-29"
 - **YAML front matter**：`blog_id`、`description`、`created_at`、`updated_at`。SubGroup 没有 `author`。
 - **H1**：系列名称。
 - **正文**：对该系列的简要介绍。H1 和正文之间不放任何元数据。
-- **`## 文章目录`**：由 `mise run ulblog-update-subgroup-real-run` 从本 subgroup 下的博文按目录名顺序重写，链接由 `blog_id` 加配置里的域名和 prefix 算出，**不要手改**。`blog_id` 或 H1 还不合法的博文不会进目录。
+- **`## 文章目录`**：由 `update-subgroup`（`mise run ulblog-build-real-run` 的第二步）从本 subgroup 下的博文按目录名顺序重写，链接由 `blog_id` 加配置里的域名和 prefix 算出，**不要手改**。`blog_id` 或 H1 还不合法的博文、`draft: true` 的博文不会进目录。发布出去的页面上，这一节在构建时按同一套选篇规则重新生成（和 AI 伴读提示词一致），README 里这份是给本地阅读的。
 
 位置约束：**`## 文章目录` 必须是最后一个 section**，它下面不再有别的 H2。
 
@@ -97,7 +97,7 @@ updated_at: "2026-11-29"
 
 ## 4. 字段的填写规则
 
-front matter 的字段**顺序固定**：`blog_id`、`description`、`author`（仅 blog）、`created_at`、`updated_at`。工具回写时（repair、update-subgroup）会按这个顺序和下面的引号规则重新规整 front matter，正文一个字节都不动。
+front matter 的字段**顺序固定**：`blog_id`、`description`、`author`（仅 blog）、`created_at`、`updated_at`，可选的 `draft` 放最后。工具回写时（repair、update-subgroup）会按这个顺序和下面的引号规则重新规整 front matter，正文一个字节都不动。
 
 **引号**。`blog_id` 写裸值；其余字段一律用双引号包起来。`description` 里经常有冒号、逗号这类会让 YAML 出错的字符，加引号最省心；值里要出现双引号时写成 `\"`。日期不加引号 YAML 也认，但工具回写时会加上。
 
@@ -108,14 +108,17 @@ front matter 的字段**顺序固定**：`blog_id`、`description`、`author`（
 | `author` | 页面上显示的作者名，仅 blog | `init`（默认 `UbdemoAuthor`），或手写 | 基本不变 |
 | `created_at` | `YYYY-MM-DD`，文档创建那天 | `init` 填今天，或手写 | **永不改** |
 | `updated_at` | `YYYY-MM-DD`，正文最后一次改动那天 | `init` 填今天；之后每次改正文时手动改成当天 | 正文（H1 或 body）变了就改 |
+| `draft` | 可选，`true` 表示草稿，不写就不是草稿 | 作者 | 写完要发布时删掉这一行 |
 
-**`blog_id`**。手写新文件时**留空**，写成 `blog_id:` 后面不跟任何东西，`mise run ulblog-repair-blog-ids-real-run` 会生成并回写。**已经有值的永远不要修改**，它决定了页面的公开 URL，改了等于让已发布的链接失效。删掉的博文，它的 `blog_id` 也不能再给别的博文用。
+**`blog_id`**。手写新文件时**留空**，写成 `blog_id:` 后面不跟任何东西，`repair-blog-ids`（`mise run ulblog-build-real-run` 的第一步）会生成并回写。**已经有值的永远不要修改**，它决定了页面的公开 URL，改了等于让已发布的链接失效。删掉的博文，它的 `blog_id` 也不能再给别的博文用。值被误改成不合法时，`repair-blog-ids` 拒绝执行并显示坏值，不会替你换新 ID：对照 `git log` 手动改回原值。
 
-**`description`**。一到两句话。系列博文的 `description` 抄 `_plan.md` 篇目总览表里 `description` 列那句，改了就两边一起改。构建时它显示在页面标题下面，也进 `<meta name="description">`，所以要能单独读懂。空串 `""` 是 INVALID，`check` 会报。
+**`description`**。一到两句话。系列博文的 `description` 抄 `_plan.md` 篇目总览表里 `description` 列那句，改了就两边一起改。构建时它显示在页面标题下面，也进 `<meta name="description">` 和 `og:description`（贴进聊天软件时的预览摘要），所以要能单独读懂。空串 `""` 是 INVALID，`check` 会报。
 
 **`author`**。默认 `UbdemoAuthor`，除非用户另有指定。
 
-**`created_at` 与 `updated_at`**。只改 front matter（例如修正 `description`）或只由工具重算 `## 文章目录`，不算正文改动，`updated_at` 可以不动。改错别字也是改正文，改成当天。
+**`created_at` 与 `updated_at`**。只改 front matter（例如修正 `description`）或只由工具重算 `## 文章目录`，不算正文改动，`updated_at` 可以不动。改错别字也是改正文，改成当天。`check` 拒绝 `updated_at` 早于 `created_at`、拒绝未来的日期；博文 README 的正文相对 git `HEAD` 变了而 `updated_at` 没变时，`check blogs` 给出警告（不算失败）。
+
+**`draft`**。写 `draft: true` 的博文不构建、不发布，不进本 subgroup 的 `## 文章目录` 和 AI 伴读提示词，也不进 `llms.txt`；但它照样分配 `blog_id`、照样被 `check` 校验。不写这个字段就不是草稿。已经发布的博文改成 draft，重新构建后再跑 `delete-orphans`，就从 R2 上撤下来了（见 [13-publishing-to-r2.md](13-publishing-to-r2.md) 第 5 节）。
 
 **本地链接行：只由构建写，永远不要手写或改动。** 每次 `build` 在渲染前，把本页的公开链接写到 H1 正下方（前后各空一行），已有的就按当前配置刷新：
 
@@ -139,8 +142,9 @@ front matter 的字段**顺序固定**：`blog_id`、`description`、`author`（
     - 一列信息：主题（`description`）、作者、发布于（`created_at`）、更新于（`updated_at`）、本文链接（SubGroup 页叫本系列链接）。front matter 里为空或不合法的字段那一行不显示。
     - **AI 伴读**，作为最后一行，带 `📖🤖 AI 伴读` 徽标的彩色渐变行。
     - 一排按钮：`ID <blog_id>`（点了复制 ID）、`Copy link`（复制本页链接）、`Copy raw link`（复制本页 markdown 原文的链接）、`Copy share text`（把 H1 加上面那列信息拼成一段 markdown 复制，用来发给别人；不含 AI 伴读那一行）、`raw ↗`（打开原文）。
-- **AI 伴读的提示词**：博文页写「用 AI 读这篇文章, 或者边读边问」，提示词只指向这篇自己的 `index.md`；SubGroup 页写「让 AI 带你读完这个系列」，提示词列出本系列每一篇的 `index.md`，篇目和 `## 文章目录` 完全一致。提示词定义在 `cookiecutter_pywf_unlisted_blog_demo/constants.py`。
+- **AI 伴读的提示词**：博文页写「用 AI 读这篇文章, 或者边读边问」，提示词只指向这篇自己的 `index.md`；SubGroup 页写「让 AI 带你读完这个系列」，提示词列出本系列每一篇非 draft 博文的 `index.md`，篇目和页面上的 `## 文章目录` 完全一致。提示词定义在 `cookiecutter_pywf_unlisted_blog_demo/constants.py`。
 - **`index.md`**，和 `index.html` 放在同一个 `<blog_id>/` 目录，是源 README.md 的拷贝（去掉本地链接行，其余逐字不变），一起发布到 R2，给 AI 和 raw 按钮读。front matter 也在里面，所以 `description` 和 `author` 会被公开读到，写的时候当作公开内容。
+- **`<head>` 里的标签**：`<meta name="robots" content="noindex,nofollow">`、`<meta name="referrer" content="no-referrer">`、Open Graph 标签（`og:title` 是页面标题，`og:description` 取 `description`，`og:type` 是 `article`，`og:url` 是本页自己的 URL），以及指向 `index.md` 的 `<link rel="alternate" type="text/markdown">`。只有含 mermaid 块的页面才加载 mermaid.js。
 
 **手写 AI 伴读链接是 INVALID。** 正文里出现 `https://mini-tools.easyscalecloud.com/tools/chatbot-deeplink-fallback#q=` 这个前缀，parser 会把 `body` 标成 INVALID，`check` 报错。构建已经加了，再手写一份只会重复、而且会过期。
 

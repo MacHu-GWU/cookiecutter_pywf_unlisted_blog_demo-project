@@ -1,6 +1,6 @@
 # 写作风格与内容元素
 
-> 管辖范围：正文的语言、体裁、允许与禁止的元素、各元素的分工、例子的要求、跨篇链接。标题规则见 [03-heading.md](03-heading.md)，mermaid 见 [05-mermaid.md](05-mermaid.md)。渲染器实际支持哪些 Markdown 特性，见 `docs/source/02-Writing-A-Blog/index.rst` 的 Rendering Features 一节。
+> 管辖范围：正文的语言、体裁、允许与禁止的元素、各元素的分工、例子的要求、跨篇链接。标题规则见 [03-heading.md](03-heading.md)，mermaid 见 [05-mermaid.md](05-mermaid.md)。渲染器实际支持的 Markdown 特性见本文第 2 节。
 >
 > 搬运外部材料（正文要求一字不改）的系列不适用本文，那种情况写进 `_plan.md` 的「刻意偏离」。
 
@@ -17,13 +17,15 @@
 
 ## 2. 允许的内容元素
 
-- 简单段落。
+- 简单段落，可以用 **粗体**、*斜体*、`行内代码`、链接；行尾两个空格是硬换行。
 - bullet 列表（无序、有序均可）。**嵌套项缩进 4 个空格**，Python-Markdown 在这一点上不跟 CommonMark，2 个空格会渲染成平的列表。
-- Markdown 代码块，用三个反引号并标注语言（如 `python`、`js`、`bash`），有语言标记才有高亮。
+- Markdown 代码块，用三个反引号并标注语言（如 `python`、`js`、`bash`）。有语言标记的由 Pygments 高亮，带行号、语言标签和 Copy 按钮；没有标记的按纯文本显示。
 - Markdown 表格（用于真正需要对比或展示数据时）。
-- Markdown 引用块。
+- Markdown 引用块，可以嵌套。
 - Mermaid 代码块。流程图、架构图、时序图都用 Mermaid，收工前必须跑的校验见 [05-mermaid.md](05-mermaid.md)。
 - 图片，规则见 [06-assets.md](06-assets.md)。
+
+渲染器是 Python-Markdown 上的一层薄封装，**不是 CommonMark**。上面每一种在示例博文 `blogs/sample-group/sample-subgroup/01-markdown-rendering-showcase/README.md` 里都用到了，拿不准怎么渲染时构建它看一眼。渲染器的实现见 `maintain-cookiecutter_pywf_unlisted_blog_demo-base`。
 
 ## 3. 禁止的内容元素
 

@@ -15,7 +15,6 @@ never built.
 from cookiecutter_pywf_unlisted_blog_demo.builder import BuildReport
 from cookiecutter_pywf_unlisted_blog_demo.builder import build_all_blogs
 from cookiecutter_pywf_unlisted_blog_demo.builder import build_one_blog
-from cookiecutter_pywf_unlisted_blog_demo.builder import is_copyable_asset
 
 import pytest
 
@@ -25,6 +24,8 @@ import shutil
 from pathlib import Path
 from urllib.parse import unquote
 
+from cookiecutter_pywf_unlisted_blog_demo.build_manifest import manifest_path
+from cookiecutter_pywf_unlisted_blog_demo.build_manifest import read_build_manifest
 from cookiecutter_pywf_unlisted_blog_demo.constants import AI_READER_BASE_URL
 from cookiecutter_pywf_unlisted_blog_demo.constants import LOCAL_LINK_MARKER
 from cookiecutter_pywf_unlisted_blog_demo.init import init_blog
@@ -91,13 +92,23 @@ def _make_spec(blog_id: str, description: str = "A description") -> PageSpec:
     )
 
 
+_TOC_HEADING = "## 文章目录"
+
+
 def _assert_raw_md_is_source(report: BuildReport) -> None:
-    """``index.md`` is the source README minus its local link line."""
+    """
+    ``index.md`` is the source README minus its local link line; on a subgroup
+    only the 文章目录 section may differ, since the build renders it.
+    """
     for b in report.built:
-        source = b.md_path.read_text(encoding="utf-8")
+        source = strip_local_link(b.md_path.read_text(encoding="utf-8"))
         published = (b.out_dir / "index.md").read_text(encoding="utf-8")
-        assert published == strip_local_link(source)
         assert LOCAL_LINK_MARKER not in published
+        if _TOC_HEADING in published:
+            head = published.split(_TOC_HEADING)[0].rstrip()
+            assert head == source.split(_TOC_HEADING)[0].rstrip()
+        else:
+            assert published == source
 
 
 # ============================================================================
@@ -185,31 +196,6 @@ class TestBuildOneBlog:
 
         # The body is rendered by the builder; no source HTML replaced it.
         assert "<html" in (dir_blog / "index.html").read_text(encoding="utf-8").lower()
-
-
-class TestIsCopyableAsset:
-    @pytest.mark.parametrize(
-        "name, expected",
-        [
-            ("cover.png", True),
-            ("Cover.PNG", True),
-            ("diagram.svg", True),
-            ("example.py", True),
-            ("roadmap-viz.html", True),
-            ("ROADMAP-VIZ.HTML", True),
-            ("scratch.html", False),
-            ("index.html", False),
-            ("viz.html", False),  # the suffix marker needs a name before it
-            ("notes.txt", False),
-            (".DS_Store", False),
-            ("README.md", False),  # index.md is written by the builder
-            ("index.md", False),
-            ("_plan.md", False),
-            ("NOTES.MD", False),
-        ],
-    )
-    def test_matrix(self, name, expected):
-        assert is_copyable_asset(Path(name)) is expected
 
 
 # ============================================================================
@@ -516,6 +502,78 @@ _AI_READER_HREF_RE = re.compile(r'<li class="ub-ai-reader">.*?<a href="([^"]+)"'
 _SHARE_TEXT_RE = re.compile(r'data-copy="([^"]*)"[^>]*>Copy share text<')
 # A ``.md`` planning note next to a post; it must never reach the output.
 _PLAN_MD = "_plan.md"
+
+
+class TestDraftsAndBuildTimeToc:
+    """Drafts stay local; the published 文章目录 always equals the AI reader list."""
+
+    def _site(self, tmp_path):
+        blogs = tmp_path / "blogs"
+        init_group(blogs / "g", h1="G")
+        sg_dir = blogs / "g" / "sg"
+        init_subgroup(sg_dir, h1="Series", description="d")
+        readmes = {}
+        for name in ("01-pub", "02-draft"):
+            readmes[name] = init_blog(
+                sg_dir / name, h1=f"Post {name}", author="A", description="d"
+            )
+        text = readmes["02-draft"].read_text(encoding="utf-8")
+        readmes["02-draft"].write_text(
+            text.replace("\n---\n", "\ndraft: true\n---\n", 1), encoding="utf-8"
+        )
+        update_all_subgroups(
+            domain=DOMAIN, prefix=PREFIX, dir_blogs=blogs, real_run=True
+        )
+        # Added after update-subgroup: the README's 文章目录 is now stale.
+        readmes["03-late"] = init_blog(
+            sg_dir / "03-late", h1="Post 03-late", author="A", description="d"
+        )
+        ids = {
+            name: parse_blog(p.read_text(encoding="utf-8")).metadata.blog_id.value
+            for name, p in readmes.items()
+        }
+        sg_readme = sg_dir / "README.md"
+        sg_id = parse_subgroup(sg_readme.read_text("utf-8")).metadata.blog_id.value
+        out = tmp_path / "out"
+        report = build_all_blogs(
+            domain=DOMAIN,
+            prefix=PREFIX,
+            dir_blogs=blogs,
+            dir_built=out,
+            workers=1,
+            real_run=True,
+        )
+        return report, readmes, ids, sg_id, sg_readme, out, tmp_path
+
+    def test_draft_is_not_built(self, tmp_path):
+        report, readmes, ids, *_ = self._site(tmp_path)
+        assert report.drafts == [readmes["02-draft"]]
+        assert ids["02-draft"] not in {b.blog_id for b in report.built}
+        assert LOCAL_LINK_MARKER not in readmes["02-draft"].read_text("utf-8")
+
+    def test_published_toc_matches_ai_reader(self, tmp_path):
+        report, _, ids, sg_id, sg_readme, out, _ = self._site(tmp_path)
+        # The README still lists only 01 (update-subgroup ran before 03 existed).
+        assert ids["03-late"] not in sg_readme.read_text("utf-8")
+        page_html = (out / sg_id / "index.html").read_text("utf-8")
+        page_md = (out / sg_id / "index.md").read_text("utf-8")
+        expected = {ids["01-pub"], ids["03-late"]}
+        toc_md = page_md.split("## 文章目录")[1]
+        assert set(_PAGE_REF_RE.findall(toc_md)) == expected
+        assert set(_PAGE_REF_RE.findall(_ai_reader_prompt(page_html))) == expected
+        assert ids["02-draft"] not in page_html
+        assert ids["02-draft"] not in page_md
+
+    def test_draft_not_in_llms_txt_and_manifest_written(self, tmp_path):
+        _, readmes, ids, _, _, out, root = self._site(tmp_path)
+        full = (root / ".claude/skills/ulblog-search/llms-full.txt").read_text("utf-8")
+        assert ids["01-pub"] in full
+        assert ids["02-draft"] not in full
+        manifest = read_build_manifest(out)
+        assert manifest.domain == DOMAIN
+        assert manifest.drafts == [str(readmes["02-draft"])]
+        assert manifest_path(out).is_file()
+        assert manifest_path(out).parent == out.parent
 
 
 @pytest.fixture

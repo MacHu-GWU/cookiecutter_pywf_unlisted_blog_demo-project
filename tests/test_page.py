@@ -168,7 +168,20 @@ def test_render_head_html():
 
 def test_render_head_html_without_description():
     out = render_head_html(_spec())
-    assert out == '<link rel="alternate" type="text/markdown" href="index.md">\n'
+    assert '<link rel="alternate" type="text/markdown" href="index.md">' in out
+    assert 'name="description"' not in out
+    assert 'property="og:description"' not in out
+
+
+def test_render_head_html_open_graph():
+    spec = _spec(title='T & "U"', description="D")
+    out = render_head_html(spec)
+    assert '<meta property="og:title" content="T &amp; &quot;U&quot;">' in out
+    assert '<meta property="og:description" content="D">' in out
+    assert '<meta property="og:type" content="article">' in out
+    assert f'<meta property="og:url" content="{spec.page_url}">' in out
+    # og:url is the page itself: it names no other page.
+    assert out.count("https://") == 1
 
 
 if __name__ == "__main__":

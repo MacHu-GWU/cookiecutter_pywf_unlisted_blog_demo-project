@@ -13,9 +13,18 @@ one ``<blog_id>/`` subdirectory per page, holding:
 
 - ``index.html``: the rendered page, with the generated header (meta line,
   buttons, AI reader link, see :mod:`.page`) after the H1;
-- ``index.md``: a verbatim copy of the source ``README.md``, for AI readers;
+- ``index.md``: the source ``README.md`` without its local link line, for AI
+  readers (on a subgroup, with the 文章目录 regenerated, see below);
 - copies of the assets in the same directory as the source (see
-  :func:`is_copyable_asset`).
+  :func:`~.utils.is_copyable_asset`).
+
+A subgroup's ``## 文章目录`` is rendered at build time from the same selection
+as its AI reader prompt (:func:`~.update_subgroup.select_toc_blogs`), so the
+two lists on a published page always agree, whatever the README holds.
+
+Draft posts (``draft: true``) are not built; they are listed in
+:attr:`BuildReport.drafts`. A real build also writes the build manifest
+(:mod:`.build_manifest`) that ``publish`` and ``delete-orphans`` check.
 
 The build needs the public ``domain`` and ``prefix``: the page header and the
 AI reader prompts carry absolute links.
@@ -27,7 +36,7 @@ The build requires only one thing: the ``blog_id`` field must be VALID. Other
 front matter fields are shown on the page when VALID and left out otherwise;
 ``check`` is where they are enforced.
 
-Design and constraints (see ``docs/source/04-Design``):
+Design and constraints:
 
 - ``real_run=True`` clears ``dir_tmp_blogs`` and rebuilds it, so no orphans from
   the previous run linger in the output. Dry-run leaves the output directory
@@ -55,9 +64,7 @@ from pathlib import Path
 
 from .ai_reader import build_blog_ai_reader_url
 from .ai_reader import build_subgroup_ai_reader_url
-from .constants import COPYABLE_SOURCE_EXTS
 from .constants import INDEX_HTML_FILENAME
-from .constants import PUBLIC_HTML_SUFFIX
 from .constants import RAW_MD_FILENAME
 from .logger import logger
 from .models import BaseMetadata
@@ -77,39 +84,11 @@ from .local_link import sync_local_link
 from .llms_txt import write_llms_txt
 from .utils import build_blog_md_url
 from .utils import build_blog_url
-
-
-# Extensions copied along with the markdown source into the output
-# ``<blog_id>/`` directory. Case-insensitive; files are copied as is, with no
-# format conversion, compression, or renaming.
-# This set is :data:`ALLOWED_PUBLIC_FILE_EXTS` (used by :mod:`.publisher`) minus
-# ``.html``, so what the builder copies and what the publisher uploads never
-# drift apart (otherwise a ``.jpeg`` in a source directory would be copied by
-# build, blocked by publish, and end up a dead link).
-# ``.html`` goes by a file-name suffix convention instead of the extension; see
-# :func:`is_copyable_asset`.
-_COPYABLE_EXTS = COPYABLE_SOURCE_EXTS
-
-
-def is_copyable_asset(path: Path) -> bool:
-    """
-    Decide whether a file in a blog source directory is copied to the output
-    directory.
-
-    Two independent channels:
-
-    1. The extension is in :data:`_COPYABLE_EXTS` (images and ``.py``
-       attachments), case-insensitive.
-    2. A hand-written HTML side page whose file name ends with
-       :data:`PUBLIC_HTML_SUFFIX`.
-
-    Nothing else is copied. In particular, an ``.html`` without that suffix is
-    kept out — it is usually a local preview or a saved web page, not something
-    the author means to publish.
-    """
-    if path.suffix.lower() == ".html":
-        return path.name.lower().endswith(PUBLIC_HTML_SUFFIX)
-    return path.suffix.lower() in _COPYABLE_EXTS
+from .utils import is_copyable_asset
+from .build_manifest import write_build_manifest
+from .emitter import emit_subgroup
+from .parser import parse_subgroup
+from .update_subgroup import build_toc_links
 
 
 @dataclasses.dataclass(frozen=True)
@@ -143,6 +122,7 @@ class BuildReport:
     skipped: list[SkippedBlog]
     link_updated: list[Path] = dataclasses.field(default_factory=list)  # local link changed
     llms_txt_updated: list[Path] = dataclasses.field(default_factory=list)  # llms*.txt changed
+    drafts: list[Path] = dataclasses.field(default_factory=list)  # draft posts, not built
     # fmt: on
 
 
@@ -168,6 +148,8 @@ def build_one_blog(md_path: Path, spec: PageSpec, dir_built_root: Path) -> Built
     """
     # The local link line is for the person with the source file only.
     content = strip_local_link(md_path.read_text(encoding="utf-8"))
+    if spec.toc is not None:
+        content = _render_toc(content, spec.toc)
     html = render_markdown_to_html(
         content,
         header_html=render_page_header_html(spec),
@@ -184,6 +166,14 @@ def build_one_blog(md_path: Path, spec: PageSpec, dir_built_root: Path) -> Built
             shutil.copy2(entry, dir_blog_out / entry.name)
 
     return BuiltBlog(md_path=md_path, blog_id=spec.blog_id, out_dir=dir_blog_out)
+
+
+def _render_toc(content: str, toc: list[Link]) -> str:
+    """A subgroup README with its 文章目录 replaced by ``toc``, as ``update-subgroup`` would write it."""
+    doc = parse_subgroup(content)
+    toc_field = DocField(status=FieldStatusEnum.VALID, raw="", value=toc)
+    new_prop = doc.prop.model_copy(update={"toc": toc_field})
+    return emit_subgroup(doc.model_copy(update={"prop": new_prop}))
 
 
 def build_all_blogs(
@@ -262,6 +252,7 @@ def _make_spec(
     domain: str,
     prefix: str,
     articles: list[Link] | None = None,
+    toc: list[Link] | None = None,
 ) -> PageSpec:
     """Everything the page header needs, computed in the main process."""
     md_url = build_blog_md_url(blog_id=blog_id, domain=domain, prefix=prefix)
@@ -280,6 +271,7 @@ def _make_spec(
         author=_text(getattr(metadata, "author", DocField())),
         created_at=_date_text(metadata.created_at),
         updated_at=_date_text(metadata.updated_at),
+        toc=toc,
     )
 
 
@@ -289,21 +281,35 @@ def _classify_blogs(
     domain: str,
     prefix: str,
     skip_invalid: bool,
-) -> tuple[list[tuple[Path, PageSpec]], list[SkippedBlog]]:
-    """Scan every Blog and SubGroup and split them by blog_id status into
-    buildable and skipped.
+) -> tuple[list[tuple[Path, PageSpec]], list[SkippedBlog], list[Path]]:
+    """Scan every Blog and SubGroup and split them into buildable, skipped
+    (bad blog_id) and drafts.
 
-    :returns: ``(valid, skipped)`` — each valid item is ``(md_path, spec)``.
+    :returns: ``(valid, skipped, drafts)`` — each valid item is ``(md_path, spec)``.
     :raises ValueError: when ``skip_invalid=False`` and an unbuildable file
         exists.
     """
     scan_result = list_blogs(dir_blogs=dir_blogs, valid_only=False)
-    # (path, blog_id field, kind, metadata, h1 field, subgroup articles) for
-    # every page: Blog level + SubGroup level
+    # (path, blog_id field, kind, metadata, h1 field, AI reader articles, toc)
+    # for every page: Blog level + SubGroup level
     entries: list[
-        tuple[str, DocField, PageKindEnum, BaseMetadata, DocField, list[Link] | None]
+        tuple[
+            str,
+            DocField,
+            PageKindEnum,
+            BaseMetadata,
+            DocField,
+            list[Link] | None,
+            list[Link] | None,
+        ]
     ] = []
+    drafts: list[Path] = []
     for _, _, blog in scan_result.flatten():
+        if blog.doc.metadata.is_draft:
+            md_path = Path(blog.path) / "README.md"
+            drafts.append(md_path)
+            logger.info(f"  📝 draft, not built: {md_path}")
+            continue
         entries.append(
             (
                 blog.path,
@@ -312,11 +318,12 @@ def _classify_blogs(
                 blog.doc.metadata,
                 blog.doc.prop.h1,
                 None,
+                None,
             )
         )
     for g in scan_result.groups:
         for sg in g.subgroups:
-            # The AI reader of a subgroup lists the same posts as its 文章目录.
+            # The AI reader and the 文章目录 of a subgroup list the same posts.
             articles = [
                 Link(
                     title=b.doc.prop.h1.value,
@@ -328,6 +335,7 @@ def _classify_blogs(
                 )
                 for b in select_toc_blogs(sg.blogs)
             ]
+            toc = build_toc_links(sg.blogs, domain=domain, prefix=prefix)
             entries.append(
                 (
                     sg.subgroup.path,
@@ -336,17 +344,18 @@ def _classify_blogs(
                     sg.subgroup.doc.metadata,
                     sg.subgroup.doc.prop.h1,
                     articles,
+                    toc,
                 )
             )
     logger.info(f"🔍 found {len(entries)} blog directories")
 
     valid: list[tuple[Path, PageSpec]] = []
     skipped: list[SkippedBlog] = []
-    for entry_path, bid_field, kind, metadata, h1, articles in entries:
+    for entry_path, bid_field, kind, metadata, h1, articles, toc in entries:
         md_path = Path(entry_path) / "README.md"
         if bid_field.is_valid:
             spec = _make_spec(
-                kind, bid_field.value, metadata, h1, domain, prefix, articles
+                kind, bid_field.value, metadata, h1, domain, prefix, articles, toc
             )
             valid.append((md_path, spec))
             logger.info(
@@ -365,7 +374,7 @@ def _classify_blogs(
                 logger.info(f"  ⏭️  {md_path}: {reason}")
             else:
                 raise ValueError(f"{md_path}: {reason}")
-    return valid, skipped
+    return valid, skipped, drafts
 
 
 def _check_duplicate_ids(valid: list[tuple[Path, PageSpec]]) -> None:
@@ -433,7 +442,9 @@ def _build_all_blogs_impl(
         logger.info(f"🧹 cleared {dir_built}")
 
     # === 2. Scan + classify ===
-    valid, skipped = _classify_blogs(dir_blogs, dir_built, domain, prefix, skip_invalid)
+    valid, skipped, drafts = _classify_blogs(
+        dir_blogs, dir_built, domain, prefix, skip_invalid
+    )
 
     # === 3. Duplicate blog_id check ===
     _check_duplicate_ids(valid)
@@ -460,10 +471,6 @@ def _build_all_blogs_impl(
         logger.info(f"  📇 llms index refreshed: {path}")
 
     # === 6. Render ===
-    if not valid:
-        logger.info("⚪ nothing buildable found")
-        return BuildReport(built=[], skipped=skipped, llms_txt_updated=llms_txt_updated)
-
     if not real_run:
         built = [
             BuiltBlog(md_path=p, blog_id=spec.blog_id, out_dir=dir_built / spec.blog_id)
@@ -477,11 +484,24 @@ def _build_all_blogs_impl(
             skipped=skipped,
             link_updated=link_updated,
             llms_txt_updated=llms_txt_updated,
+            drafts=drafts,
         )
 
-    built = _render_blogs(valid, dir_built, workers)
+    built = _render_blogs(valid, dir_built, workers) if valid else []
+    if not valid:
+        logger.info("⚪ nothing buildable found")
+
+    # === 7. Build manifest, checked by publish and delete-orphans ===
+    write_build_manifest(
+        dir_built=dir_built,
+        dir_blogs=dir_blogs,
+        domain=domain,
+        prefix=prefix,
+        skipped=[str(s.md_path) for s in skipped],
+        drafts=[str(p) for p in drafts],
+    )
     logger.info(
-        f"🎉 done: built={len(built)}, skipped={len(skipped)}, "
+        f"🎉 done: built={len(built)}, skipped={len(skipped)}, drafts={len(drafts)}, "
         f"local link refreshed={len(link_updated)}, "
         f"llms index refreshed={len(llms_txt_updated)}"
     )
@@ -490,4 +510,5 @@ def _build_all_blogs_impl(
         skipped=skipped,
         link_updated=link_updated,
         llms_txt_updated=llms_txt_updated,
+        drafts=drafts,
     )

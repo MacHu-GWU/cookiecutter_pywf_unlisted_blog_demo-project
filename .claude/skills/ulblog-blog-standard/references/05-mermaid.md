@@ -36,4 +36,4 @@ mise run ulblog-check-mermaid blogs/<group>/<subgroup>/<NN>-<slug>
 
 ## 3. 版本
 
-页面在浏览器里用 CDN 上的 mermaid.js 11 绘制，校验用的也是 mise 装的 mermaid 11，所以 v11 的语法（包括 `A@{ shape: stadium, label: "标题" }`）可以直接用。
+页面在浏览器里用 CDN 上的 mermaid.js 11 绘制，校验用的也是 mise 装的 mermaid 11，所以 v11 的语法（包括 `A@{ shape: stadium, label: "标题" }`）可以直接用。只有含 mermaid 块的页面才加载 mermaid.js。

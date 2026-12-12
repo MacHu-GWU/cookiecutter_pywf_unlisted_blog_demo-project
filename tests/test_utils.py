@@ -1,17 +1,19 @@
 # -*- coding: utf-8 -*-
 
 """
-单测 ``cookiecutter_pywf_unlisted_blog_demo.utils`` 的纯函数.
-
-这个模块刻意保持简单 (只有 charset/长度校验 + 随机生成 + URL 拼接), 测试也简短.
-跟文档结构理解 / 解析 / 渲染相关的逻辑都在 :mod:`.blog_md`, 见
-``tests/test_blog_md.py``.
+Tests for the pure helpers in ``cookiecutter_pywf_unlisted_blog_demo.utils``:
+charset and length checks, random IDs, URL building, the asset copy rule.
 """
 
 from cookiecutter_pywf_unlisted_blog_demo.utils import build_blog_url
 from cookiecutter_pywf_unlisted_blog_demo.utils import build_blog_md_url
 from cookiecutter_pywf_unlisted_blog_demo.utils import is_valid_blog_id
 from cookiecutter_pywf_unlisted_blog_demo.utils import new_blog_id
+from cookiecutter_pywf_unlisted_blog_demo.utils import is_copyable_asset
+
+import pytest
+
+from pathlib import Path
 
 from cookiecutter_pywf_unlisted_blog_demo.constants import BLOG_ID_CHARSET
 from cookiecutter_pywf_unlisted_blog_demo.constants import BLOG_ID_LENGTH
@@ -71,6 +73,31 @@ def test_build_blog_md_url():
         build_blog_md_url(blog_id, domain, "blogs").rsplit("/", 1)[0]
         == (build_blog_url(blog_id, domain, "blogs").rsplit("/", 1)[0])
     )
+
+
+class TestIsCopyableAsset:
+    @pytest.mark.parametrize(
+        "name, expected",
+        [
+            ("cover.png", True),
+            ("Cover.PNG", True),
+            ("diagram.svg", True),
+            ("example.py", True),
+            ("roadmap-viz.html", True),
+            ("ROADMAP-VIZ.HTML", True),
+            ("scratch.html", False),
+            ("index.html", False),
+            ("viz.html", False),  # the suffix marker needs a name before it
+            ("notes.txt", False),
+            (".DS_Store", False),
+            ("README.md", False),  # index.md is written by the builder
+            ("index.md", False),
+            ("_plan.md", False),
+            ("NOTES.MD", False),
+        ],
+    )
+    def test_matrix(self, name, expected):
+        assert is_copyable_asset(Path(name)) is expected
 
 
 if __name__ == "__main__":

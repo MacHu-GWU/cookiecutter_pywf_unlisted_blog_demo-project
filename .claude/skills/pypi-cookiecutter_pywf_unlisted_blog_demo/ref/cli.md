@@ -10,7 +10,7 @@ Entry point: `ulblog = "cookiecutter_pywf_unlisted_blog_demo.cli:main"`, a pytho
 - **Output:** single values print one line. Batch commands print a JSON report on stdout (`--print-json`, default `True`) and progress logs on stderr (`--verbose`, default `False`), so `ulblog build 2>/dev/null | jq` works.
 - **Config:** `--domain`, `--prefix`, `--bucket` override `Config.load()`, which reads `ULBLOG_R2_DOMAIN_NAME`, `ULBLOG_R2_PREFIX_NAME`, `ULBLOG_R2_BUCKET_NAME`. The R2 credentials come only from `ULBLOG_R2_ACCESS_KEY`, `ULBLOG_R2_SECRET_KEY`, `ULBLOG_R2_ENDPOINT`; there are no credential flags. In this repo the variables are set by `mise.toml`, so run through `mise run` or `mise exec --`. A missing value exits `1` and names the variable. The `--dir-blogs` and `--dir-built` defaults are `<repo>/blogs` and `<repo>/tmp/blogs`.
 - **Links are computed:** `update-subgroup`, `build`, and `build-blog-url` need domain and prefix (flag or env); `init`, `repair-blog-ids`, `check`, `list`, `log` do not.
-- **Exit codes:** `0` success; `1` an error (printed as `{"error": ..., "message": ...}` JSON) or a failed `check`; `2` a duplicate `blog_id` (`repair-blog-ids`) or missing build artifacts (`delete-orphans`).
+- **Exit codes:** `0` success; `1` an error (printed as `{"error": ..., "message": ...}` JSON) or a failed `check`; `2` a refusal before any write: an INVALID or duplicate `blog_id` (`repair-blog-ids`), a stale build (`publish`, `delete-orphans`), or missing build artifacts, a build that skipped pages, or an orphan still named in a non-draft README (`delete-orphans`). Refusals print a 🚨 message on stderr.
 
 ## Command tree
 
@@ -44,7 +44,7 @@ sample-group | 示例分组
 
 ## `check groups | subgroups | blogs`
 
-Validate every README at that level. Prints each failing path with its problems (such as `metadata.description: INVALID — empty description`, or `prop.body: INVALID — hand-written AI reader link in the body; the build adds it, remove it`), then a summary; exits `1` if any fail.
+Validate every README at that level. Prints each failing path with its problems (such as `metadata.description: INVALID — empty description`, or `prop.body: INVALID — hand-written AI reader link in the body; the build adds it, remove it`), then a summary; exits `1` if any fail. `check subgroups` and `check blogs` also report date errors: `updated_at` earlier than `created_at`, or a date in the future. `check blogs` then compares each blog README with git `HEAD` and prints `⚠️  body changed since git HEAD but updated_at did not: <path>` for a post whose body changed while `updated_at` did not; this is a warning only and does not change the exit code (nothing is printed outside a git work tree). Drafts are checked like any post.
 
 | Flag | Type | Default |
 | :--- | :--- | :--- |
@@ -127,7 +127,7 @@ $ ulblog log blogs/sample-group/sample-subgroup/01-markdown-rendering-showcase/R
 
 ## `repair-blog-ids`
 
-Give every subgroup and blog without a VALID `blog_id` a new one. VALID IDs are never changed; nothing else is touched (no links to fix). A README whose front matter is not valid YAML is skipped and listed in `unreadable`. A duplicate VALID ID aborts with exit `2` before any write.
+Give every subgroup and blog with a MISSING `blog_id` a new one (drafts included). VALID IDs are never changed; nothing else is touched (no links to fix). A README whose front matter is not valid YAML is skipped and listed in `unreadable`. An INVALID `blog_id` (shown in the message; restore it by hand, it is usually a typo of a published ID) or a duplicate VALID ID aborts with exit `2` before any write.
 
 | Flag | Type | Default |
 | :--- | :--- | :--- |
@@ -145,7 +145,7 @@ $ ulblog repair-blog-ids --real-run
 
 ## `update-subgroup`
 
-Regenerate the `## 文章目录` section of subgroup READMEs from their blogs, each link built from the blog's `blog_id` plus domain and prefix. Blogs missing a VALID `blog_id` or H1 are left out. A subgroup whose front matter is not valid YAML is skipped and listed in `unreadable`.
+Regenerate the `## 文章目录` section of subgroup READMEs from their blogs, each link built from the blog's `blog_id` plus domain and prefix. Blogs missing a VALID `blog_id` or H1, and drafts (`draft: true`), are left out. The published page does not depend on this section: `build` regenerates it with the same selection. A subgroup whose front matter is not valid YAML is skipped and listed in `unreadable`.
 
 | Flag | Type | Default |
 | :--- | :--- | :--- |
@@ -165,7 +165,7 @@ $ ulblog update-subgroup --subgroups=sample-group/sample-subgroup --real-run
 
 ## `build`
 
-Render every subgroup and blog with a VALID `blog_id` to `<repo>/tmp/blogs/<blog_id>/`: `index.html` (with the generated page header and AI reader link after the H1), `index.md` (the README minus its local link line; the build first writes that line into each source README), plus copied assets. `_plan.md` and other `.md` files are never copied. It also writes the local `llms.txt` and `llms-full.txt` of the `ulblog-search` skill (`<repo>/.claude/skills/ulblog-search/`, never published). A real run deletes `tmp/blogs/` first. A duplicate ID, or an invalid one with `--skip-invalid=False`, exits `1`. Source and output dirs are not configurable here (use the Python API).
+Render every subgroup and blog with a VALID `blog_id`, except drafts, to `<repo>/tmp/blogs/<blog_id>/`: `index.html` (with the generated page header and AI reader link after the H1, Open Graph tags in `<head>`), `index.md` (the README minus its local link line; the build first writes that line into each source README; a subgroup's `## 文章目录` is regenerated, so it can differ from the README), plus copied assets. `_plan.md` and other `.md` files are never copied. It also writes the local `llms.txt` and `llms-full.txt` of the `ulblog-search` skill (`<repo>/.claude/skills/ulblog-search/`, never published). A real run deletes `tmp/blogs/` first and writes the build manifest `tmp/blogs-manifest.json` (domain, prefix, a fingerprint of the sources, skipped and draft paths), which `publish` and `delete-orphans` check. A duplicate ID, or an invalid one with `--skip-invalid=False`, exits `1`. Source and output dirs are not configurable here (use the Python API).
 
 | Flag | Type | Default |
 | :--- | :--- | :--- |
@@ -177,7 +177,7 @@ Render every subgroup and blog with a VALID `blog_id` to `<repo>/tmp/blogs/<blog
 | `--verbose` | bool | `False` |
 | `--print-json` | bool | `True` |
 
-JSON: `{"real_run", "built": [{"md_path", "blog_id", "out_dir"}], "skipped": [{"md_path", "reason"}], "link_updated": [...], "llms_txt_updated": [...]}`.
+JSON: `{"real_run", "built": [{"md_path", "blog_id", "out_dir"}], "skipped": [{"md_path", "reason"}], "link_updated": [...], "llms_txt_updated": [...]}`. Drafts are not in the JSON (`BuildReport.drafts` has them; `--verbose` logs the count).
 
 ```console
 $ ulblog build --real-run --workers=1
@@ -185,7 +185,7 @@ $ ulblog build --real-run --workers=1
 
 ## `publish`
 
-Sync `tmp/blogs/` to `s3://<bucket>/<prefix>/` on R2: every `<blog_id>/` file with an allowed suffix, plus `index.md` (`text/markdown; charset=utf-8`). Upload only, never deletes; objects whose ETag equals the local MD5 are skipped. **Contacts R2 even in dry-run** (it lists remote objects), so it needs real credentials. Missing config exits `1` and names the variables.
+Sync `tmp/blogs/` to `s3://<bucket>/<prefix>/` on R2: every `<blog_id>/` file with an allowed suffix, plus `index.md` (`text/markdown; charset=utf-8`). Upload only, never deletes; objects whose ETag equals the local MD5 are skipped. **Contacts R2 even in dry-run** (it lists remote objects), so it needs real credentials. Missing config exits `1` and names the variables. Refuses with exit `2` (`🚨 REFUSED TO PUBLISH`) when the build is stale: no manifest, another domain or prefix than the current config, or a README or asset under `--dir-blogs` changed since the build. Rebuild with `build --real-run`, then retry.
 
 | Arg / flag | Type | Default |
 | :--- | :--- | :--- |
@@ -193,6 +193,7 @@ Sync `tmp/blogs/` to `s3://<bucket>/<prefix>/` on R2: every `<blog_id>/` file wi
 | `--prefix` | str | `$ULBLOG_R2_PREFIX_NAME` |
 | `--domain` | str | `$ULBLOG_R2_DOMAIN_NAME` (only for URLs in output) |
 | `--dir-built` | str | `None` (`<repo>/tmp/blogs`) |
+| `--dir-blogs` | str | `None` (`<repo>/blogs`; the sources the manifest is checked against) |
 | `--real-run` | bool | `False` |
 | `--verbose` | bool | `False` |
 | `--print-json` | bool | `True` |
@@ -205,7 +206,7 @@ $ mise exec -- ulblog publish --verbose --print-json=False
 
 ## `delete-orphans`
 
-List (dry-run) or delete (`--real-run`) objects under `<prefix>/` on R2 that no longer exist in `tmp/blogs/`. Refuses with exit `2` if `tmp/blogs/` has no `index.html`, since an empty build would mark the whole bucket as orphans. Same arguments and flags as `publish`. Contacts R2 even in dry-run.
+List (dry-run) or delete (`--real-run`) objects under `<prefix>/` on R2 that no longer exist in `tmp/blogs/`. Refuses with exit `2` (`🚨🚨🚨 REFUSED TO DELETE 🚨🚨🚨`) if the build is stale (same rule as `publish`), if `tmp/blogs/` has no `index.html` (an empty build would mark the whole bucket as orphans), if the last build skipped pages with a bad `blog_id` (their live objects would look like orphans), or if an orphan's `blog_id` still appears in the raw text of a README that is not a draft. To take a post down, set `draft: true`, rebuild, then delete. Same arguments and flags as `publish`, including `--dir-blogs`. Contacts R2 even in dry-run.
 
 JSON: `{"bucket", "prefix", "real_run", "orphans": [key, ...], "deleted": [key, ...]}`.
 
@@ -216,9 +217,12 @@ $ mise exec -- ulblog delete-orphans
 ## Typical pipeline
 
 ```console
-$ ulblog repair-blog-ids --real-run
+$ ulblog repair-blog-ids --real-run                  # exit 2 on an INVALID or duplicate blog_id
 $ mise exec -- ulblog update-subgroup --real-run
-$ mise exec -- ulblog build --real-run
-$ ulblog publish <keys...> --real-run
-$ ulblog delete-orphans <keys...>            # review the orphans, then add --real-run
+$ ulblog check subgroups && ulblog check blogs
+$ mise exec -- ulblog build --real-run               # also writes tmp/blogs-manifest.json
+$ mise exec -- ulblog publish --real-run             # exit 2 if the build is stale
+$ mise exec -- ulblog delete-orphans                 # review the orphans, then add --real-run
 ```
+
+In this repo the first four steps are `mise run ulblog-build-real-run` (repair, update-subgroup, check, build), and the upload is `mise run ulblog-deploy-real-run`.

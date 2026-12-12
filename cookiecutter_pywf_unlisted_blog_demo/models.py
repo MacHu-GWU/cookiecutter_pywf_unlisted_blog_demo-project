@@ -120,11 +120,25 @@ class SubGroupMetadata(BaseMetadata):
 
 
 class BlogMetadata(BaseMetadata):
-    """YAML front matter of the Blog level, with an extra author field."""
+    """
+    YAML front matter of the Blog level, with an extra author field and the
+    optional draft flag.
+
+    ``draft`` is the one optional field: absent means VALID ``False``, so it
+    never shows up as a problem in ``check``. A draft still gets a
+    ``blog_id`` and is still checked, but it is not built, not listed in its
+    subgroup's 文章目录 or AI reader prompt, and not in ``llms.txt``.
+    """
 
     # fmt: off
     author: DocField[str] = DocField()  #: Author name shown on the page.
+    draft: DocField[bool] = DocField(status=FieldStatusEnum.VALID, value=False)  #: ``True`` keeps the post unpublished.
     # fmt: on
+
+    @property
+    def is_draft(self) -> bool:
+        """``True`` only for a VALID ``draft: true``."""
+        return self.draft.is_valid and self.draft.value is True
 
 
 # ============================================================================

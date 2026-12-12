@@ -14,7 +14,8 @@ an H1 often holds a colon). The public URL template is
 written once in the header, so the lines stay short and the domain lives in
 one place. Lines follow the scan order (group, then subgroup, then post folder
 name); a group itself has no ``blog_id`` and gets no line. A page without a
-valid ``blog_id`` or H1 is left out, as the build skips it too.
+valid ``blog_id`` or H1, and a draft post, are left out, as the build skips
+them too.
 
 Both files are local only: they list every page, so publishing them would let
 one link lead to all the others. They are never written into the build output
@@ -112,6 +113,8 @@ def render_llms_txt(
         lines.append(f"- {entry}")
         if full:
             for blog in blogs:
+                if blog.doc.metadata.is_draft:
+                    continue
                 blog_entry = _entry(blog.doc)
                 if blog_entry is not None:
                     lines.append(f"    - {blog_entry}")

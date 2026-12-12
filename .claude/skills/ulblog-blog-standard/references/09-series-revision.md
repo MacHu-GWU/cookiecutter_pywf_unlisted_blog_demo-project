@@ -176,10 +176,10 @@
 3. **动过篇目、顺序，或者任何一篇的 H1，必须重跑索引**（只改本地文件，用户同意后 agent 可以跑）：
 
 ```bash
-mise run ulblog-repair-blog-ids-real-run && mise run ulblog-update-subgroup-real-run
+mise run ulblog-build-real-run
 ```
 
-顺序不能反：`blog_id` 还是空的博文不会进目录。
+它依次跑 repair-blog-ids → update-subgroup → check-all → build（见 [13-publishing-to-r2.md](13-publishing-to-r2.md) 第 3 节）。顺序是固定的：`blog_id` 还是空的博文不会进目录。
 
 4. 改动过正文的每一篇，front matter 的 `updated_at` 改成当天（`created_at` 不动）。
 5. **把这次定下来的结论写进 `_plan.md` 第 4 节**：术语表、读者水位、排序判据、没改完的待办。

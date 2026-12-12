@@ -37,21 +37,21 @@ node = "24"
 # === Tasks ===
 # Python Environment Management
 [tasks.venv-create]
-description = "🐍 Create Python virtual environment using uv (creates .venv directory)"
+description = "🐍 Create .venv with uv"
 run = "uv venv --allow-existing"
 
 [tasks.venv-remove]
-description = "🗑️ Remove Python virtual environment (deletes .venv directory)"
+description = "🗑️ Remove .venv"
 run = "rm -r .venv"
 
 # Dependency Management
 [tasks.inst]
-description = "💾 Install all Python dependencies using uv (syncs from pyproject.toml and uv.lock)"
+description = "💾 Install all dependencies (uv sync)"
 depends = ["venv-create"]
 run = "uv sync --all-extras"
 
 [tasks.export]
-description = "📋 Export Python dependencies to requirements*.txt files using uv (for legacy compatibility)"
+description = "📋 Export requirements*.txt from uv.lock"
 run = """
 uv export --format requirements-txt --no-dev --no-emit-project --no-hashes --no-annotate --no-emit-package pywin32 --no-emit-package colorama --no-emit-package tzdata | sed 's/ ; platform_machine ==.*or.*//' > requirements.txt
 uv export --format requirements-txt --extra dev --no-emit-project --no-hashes --no-annotate --no-emit-package pywin32 --no-emit-package colorama --no-emit-package tzdata | sed 's/ ; platform_machine ==.*or.*//' > requirements-dev.txt
@@ -62,26 +62,26 @@ uv export --format requirements-txt --extra mise --no-emit-project --no-hashes -
 
 # Testing
 [tasks.test]
-description = "🧪 Run unit tests using pytest (scans test files automatically)"
+description = "🧪 Run unit tests"
 run = ".venv/bin/pytest tests"
 depends = ["inst"]
 
 [tasks.cov]
-description = "🧪📊 Run unit tests with code coverage using pytest (generates HTML report in htmlcov/)"
+description = "🧪📊 Run tests with coverage"
 run = ".venv/bin/pytest tests -s --tb=native --cov=cookiecutter_pywf_unlisted_blog_demo --cov-report term-missing --cov-report html:htmlcov"
 depends = ["inst"]
 
 [tasks.view-cov]
-description = "👀📊 Open code coverage HTML report in browser (requires 'cov' task to run first)"
+description = "👀📊 Open the coverage report"
 run = "open htmlcov/index.html"
 
 # Code Quality
 [tasks.format]
-description = "🎨 Format all Python code with ruff (package, tests, mise task scripts, pywf-oss skill scripts)"
+description = "🎨 Format code with ruff"
 run = "uvx ruff format cookiecutter_pywf_unlisted_blog_demo tests .mise/tasks .claude/skills/pywf-oss-base"
 
 [tasks.lint]
-description = "🔍 Lint Python code with ruff (unused/undefined names) and check one imported name per statement"
+description = "🔍 Lint: ruff + one import per line"
 run = """
 uvx ruff check --select F401,F821,F841 cookiecutter_pywf_unlisted_blog_demo tests .mise/tasks .claude/skills/pywf-oss-base
 python3 .claude/skills/pywf-oss-base/scripts/check_one_import_per_line.py --paths cookiecutter_pywf_unlisted_blog_demo tests .mise/tasks .claude/skills/pywf-oss-base
@@ -89,7 +89,7 @@ python3 .claude/skills/pywf-oss-base/scripts/check_one_import_per_line.py --path
 
 # Documentation
 [tasks.build-doc]
-description = "📚 Build Sphinx documentation using sphinx-build (generates HTML in docs/build/html/)"
+description = "📚 Build the Sphinx docs"
 depends = ["inst"]
 run = """
 rm -rf docs/build
@@ -97,24 +97,24 @@ rm -rf docs/build
 """
 
 [tasks.view-doc]
-description = "👀📚 Open built Sphinx documentation in browser (requires 'build-doc' task to run first)"
+description = "👀📚 Open the built docs"
 run = "open docs/build/html/index.html"
 
 [tasks.notebook-to-markdown]
-description = "📓 Convert Jupyter notebooks to Markdown for AI knowledge base (processes .ipynb files)"
+description = "📓 Convert notebooks to Markdown"
 run = ".venv/bin/python .mise/tasks/notebook-to-markdown.py"
 depends = ["inst"]
 
 # Building & Publishing & Release
 [tasks.build]
-description = "🏗️ Build Python package wheel and source distribution using uv (outputs to dist/)"
+description = "🏗️ Build wheel and sdist into dist/"
 run = """
 rm -rf dist
 uv build
 """
 
 [tasks.publish]
-description = "🚀 Publish Python package to PyPI using uv (prints PyPI URL after success)"
+description = "🚀 Publish the package to PyPI"
 run = """
 .venv/bin/python .mise/tasks/publish.py
 uv publish --token $PYPI_TOKEN
@@ -122,23 +122,23 @@ uv publish --token $PYPI_TOKEN
 depends = ["build"]
 
 [tasks.release]
-description = "🏷 Create GitHub release using PyGithub (idempotent: skips if release exists)"
+description = "🏷 Create the GitHub release"
 run = ".venv/bin/python .mise/tasks/release.py"
 depends = ["inst"]
 
 # CI/CD Setup
 [tasks.setup-codecov]
-description = "⚙️ Setup Codecov upload token on GitHub Actions secrets using PyGithub and httpx2"
+description = "⚙️ Set the Codecov token on GitHub"
 run = ".venv/bin/python .mise/tasks/setup-codecov.py"
 depends = ["inst"]
 
 [tasks.setup-readthedocs]
-description = "⚙️ Setup ReadTheDocs project and GitHub webhook using httpx2 API client"
+description = "⚙️ Set up the Read the Docs project"
 run = ".venv/bin/python .mise/tasks/setup-readthedocs.py"
 depends = ["inst"]
 
 [tasks.update-github-metadata]
-description = "🔧 Update GitHub repository description and homepage using PyGithub"
+description = "🔧 Update GitHub description and homepage"
 run = ".venv/bin/python .mise/tasks/update-github-metadata.py"
 depends = ["inst"]
 
@@ -152,36 +152,36 @@ depends = ["inst"]
 
 # List: print the blogs/ tree (read-only)
 [tasks.ulblog-list-groups]
-description = "📂 List all groups"
+description = "📂 List groups"
 run = ".venv/bin/ulblog list groups"
 
 [tasks.ulblog-list-subgroups]
-description = "📂 List all subgroups grouped by group"
+description = "📂 List subgroups"
 run = ".venv/bin/ulblog list subgroups"
 
 [tasks.ulblog-list-blogs]
-description = "📂 List all blogs grouped by group/subgroup"
+description = "📂 List blogs"
 run = ".venv/bin/ulblog list blogs"
 
 [tasks.ulblog-stats]
-description = "📊 Print blog stats: total blog count, per-group blog count, subgroup counts"
+description = "📊 Blog and subgroup counts"
 run = ".venv/bin/python .mise/tasks/ulblog_stats.py"
 
 # Check: README.md compliance, level by level (read-only)
 [tasks.ulblog-check-groups]
-description = "🔍 Check all group README.md files for completeness"
+description = "🔍 Check group READMEs"
 run = ".venv/bin/ulblog check groups"
 
 [tasks.ulblog-check-subgroups]
-description = "🔍 Check all subgroup README.md files for completeness"
+description = "🔍 Check subgroup READMEs"
 run = ".venv/bin/ulblog check subgroups"
 
 [tasks.ulblog-check-blogs]
-description = "🔍 Check all blog README.md files for completeness"
+description = "🔍 Check blog READMEs"
 run = ".venv/bin/ulblog check blogs"
 
 [tasks.ulblog-check-all]
-description = "🔍 Check all groups → subgroups → blogs in order"
+description = "🔍 Check groups, subgroups and blogs"
 run = """
 mise run ulblog-check-groups && \
 mise run ulblog-check-subgroups && \
@@ -189,103 +189,45 @@ mise run ulblog-check-blogs
 """
 
 [tasks.ulblog-check-mermaid]
-description = "🧜 Validate mermaid syntax in all markdown files using the real Mermaid parser (no browser, ~1s)"
+description = "🧜 Validate mermaid blocks"
 run = ".venv/bin/python .mise/tasks/check_mermaid.py"
 
-# Repair: assign a blog_id where it is missing or invalid (local files)
-[tasks.ulblog-repair-blog-ids]
-description = "🔎 Dry-run: show which subgroups and blogs would get a new blog_id"
-run = """
-.venv/bin/ulblog repair-blog-ids \
-    --verbose=True \
-    --print-json=False
-"""
-
-[tasks.ulblog-repair-blog-ids-real-run]
-description = "🛠️ Real run: assign a blog_id where it is missing or invalid"
-run = """
-.venv/bin/ulblog repair-blog-ids \
-    --real-run \
-    --verbose=True \
-    --print-json=False
-"""
-
-# Update subgroup 文章目录 (local files)
-[tasks.ulblog-update-subgroup]
-description = "🔎 Dry-run: show which subgroup 文章目录 would be updated"
-run = """
-.venv/bin/ulblog update-subgroup \
-    --verbose=True \
-    --print-json=False
-"""
-
-[tasks.ulblog-update-subgroup-real-run]
-description = "📝 Real run: update all subgroup 文章目录 sections"
-run = """
-.venv/bin/ulblog update-subgroup \
-    --real-run \
-    --verbose=True \
-    --print-json=False
-"""
-
-# Build: render blogs/ into tmp/blogs/<blog_id>/ (local files)
+# Build: everything local before deploying, stops at the first failure.
+# repair (fills missing blog_ids only) → update-subgroup (README 文章目录)
+# → check-all → build (pages, local link lines, llms.txt, build manifest).
+# Single steps: `.venv/bin/ulblog repair-blog-ids`, `ulblog update-subgroup`,
+# `ulblog build` (under `mise exec --` when they need config).
 [tasks.ulblog-build]
-description = "🔎 Dry-run build: validate & list blogs that would be rendered (and READMEs / llms.txt files that would change), no files written"
+description = "🔎 Dry-run: repair, update, build, check"
 run = """
-.venv/bin/ulblog build \
-    --verbose=True \
-    --print-json=False
+.venv/bin/ulblog repair-blog-ids --verbose=True --print-json=False && \
+.venv/bin/ulblog update-subgroup --verbose=True --print-json=False && \
+.venv/bin/ulblog build --verbose=True --print-json=False && \
+mise run ulblog-check-all
 """
 
 [tasks.ulblog-build-real-run]
-description = "🏗️ Real build: refresh the local link line under each README's H1 and the local llms.txt / llms-full.txt of the ulblog-search skill, clear tmp/blogs/ and render all blogs into <blog_id>/ layout"
+description = "🏗️ Repair, update, check, build (local)"
 run = """
-.venv/bin/ulblog build \
-    --real-run \
-    --verbose=True \
-    --print-json=False
+.venv/bin/ulblog repair-blog-ids --real-run --verbose=True --print-json=False && \
+.venv/bin/ulblog update-subgroup --real-run --verbose=True --print-json=False && \
+mise run ulblog-check-all && \
+.venv/bin/ulblog build --real-run --verbose=True --print-json=False
 """
 
-# Publish: upload tmp/blogs/ to R2 (remote, upload only, never deletes)
-[tasks.ulblog-publish]
-description = "🔎 Dry-run publish: show which objects would be uploaded to R2"
-run = """
-.venv/bin/ulblog publish \
-    --verbose=True \
-    --print-json=False
-"""
+# Deploy: upload tmp/blogs/ to R2 (upload only, never deletes).
+# Refuses a stale build: run ulblog-build-real-run first.
+[tasks.ulblog-deploy]
+description = "🔎 Dry-run deploy to R2"
+run = ".venv/bin/ulblog publish --verbose=True --print-json=False"
 
-[tasks.ulblog-publish-real-run]
-description = "📤 Real publish: upload tmp/blogs/ to R2 bucket <prefix>/ (non-destructive)"
-run = """
-.venv/bin/ulblog publish \
-    --real-run \
-    --verbose=True \
-    --print-json=False
-"""
-
-# Pipeline: repair → update-subgroup → build → publish, serial, stops at the first failure
-[tasks.ulblog-all]
-description = "🔎 Dry-run pipeline: repair → update-subgroup → build → publish (all dry-run)"
-run = """
-mise run ulblog-repair-blog-ids && \
-mise run ulblog-update-subgroup && \
-mise run ulblog-build && \
-mise run ulblog-publish
-"""
-
-[tasks.ulblog-all-real-run]
-description = "🚀 Real pipeline: repair → update-subgroup → build → publish (writes files and R2)"
-run = """
-mise run ulblog-repair-blog-ids-real-run && \
-mise run ulblog-update-subgroup-real-run && \
-mise run ulblog-build-real-run && \
-mise run ulblog-publish-real-run
-"""
+[tasks.ulblog-deploy-real-run]
+description = "📤 Upload the build to R2"
+run = ".venv/bin/ulblog publish --real-run --verbose=True --print-json=False"
 
 # Delete orphans: remove R2 objects with no local counterpart (remote, destructive)
 [tasks.ulblog-delete-orphans]
-description = "🔎 Dry-run delete: list R2 objects that have no local counterpart"
+description = "🔎 Dry-run: list R2 orphans"
 run = """
 .venv/bin/ulblog delete-orphans \
     --verbose=True \
@@ -293,20 +235,10 @@ run = """
 """
 
 [tasks.ulblog-delete-orphans-real-run]
-description = "🗑️ Real delete: remove R2 orphan objects (DESTRUCTIVE, requires fresh build)"
+description = "🗑️ Delete R2 orphans (destructive)"
 run = """
 .venv/bin/ulblog delete-orphans \
     --real-run \
     --verbose=True \
     --print-json=False
-"""
-
-# Deploy: local repair + update-subgroup, then the full real pipeline.
-# The first two steps run again inside ulblog-all-real-run on purpose (a second safety net).
-[tasks.ulblog-deploy-real-run]
-description = "🚀 Real run: repair → update-subgroup → full pipeline (repair → update-subgroup → build → publish)"
-run = """
-mise run ulblog-repair-blog-ids-real-run && \
-mise run ulblog-update-subgroup-real-run && \
-mise run ulblog-all-real-run
 """

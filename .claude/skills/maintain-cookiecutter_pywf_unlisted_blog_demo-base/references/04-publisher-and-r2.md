@@ -1,5 +1,5 @@
 ---
-description: "How publisher.py syncs tmp/blogs/ to Cloudflare R2 with boto3: the MD5 and ETag comparison, single-part uploads, the extension allowlist and the index.md exception, the delete-orphans guard, credentials, and how the moto tests mock R2. Read before changing publish or delete-orphans, or when a publisher test fails."
+description: "How publisher.py syncs tmp/blogs/ to Cloudflare R2 with boto3: the MD5 and ETag comparison, single-part uploads, the extension allowlist and the index.md exception, the build manifest guards, the delete-orphans guards, credentials, and how the moto tests mock R2. Read before changing publish or delete-orphans, or when a publisher test fails."
 ---
 
 # Publisher and R2
@@ -20,6 +20,8 @@ description: "How publisher.py syncs tmp/blogs/ to Cloudflare R2 with boto3: the
 
 - `publisher.delete_r2_orphans` deletes remote objects under the prefix with no local counterpart, in `DeleteObjects` batches of 1000.
 - **Guard:** if `dir_built` holds no `index.html`, it raises `BuildArtifactsMissingError`; otherwise an unbuilt tree would mark the whole bucket as orphans. Never weaken this guard.
+- **Stale build:** given `dir_blogs` (the CLI always passes it), both `publish_all_blogs` and `delete_r2_orphans` call `build_manifest.check_build_is_fresh`, which raises `StaleBuildError` when `<dir_built>-manifest.json` is missing, records another domain or prefix, or its source fingerprint no longer matches. The CLI exits 2.
+- **Unsafe delete:** given `dir_blogs`, `delete_r2_orphans` raises `UnsafeDeleteError` when the manifest lists skipped pages (their live objects would look like orphans), or when an orphan's `blog_id` still appears in the raw text of a README that is not a draft (front matter, local link line or 文章目录). `draft: true` plus a rebuild is the way to take a post down. The CLI exits 2.
 - Upload and delete are separate commands on purpose, so the two risk levels never share a flag.
 
 ---

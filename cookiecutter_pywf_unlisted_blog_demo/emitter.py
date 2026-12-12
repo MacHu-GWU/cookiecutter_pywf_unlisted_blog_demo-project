@@ -104,7 +104,11 @@ def _format_field(key: MetadataKeyEnum, field: DocField) -> str | None:
       the author typed.
     - MISSING: left out, except ``blog_id``, which is always written (empty
       for a new document) so ``repair-blog-ids`` has a place to fill.
+    - ``draft``: written as ``draft: true`` only when VALID ``True``; the
+      default ``False`` is left out.
     """
+    if key is MetadataKeyEnum.draft and field.is_valid:
+        return f"{key.value}: true" if field.value is True else None
     if field.is_valid:
         value = field.value
         if key is MetadataKeyEnum.blog_id:

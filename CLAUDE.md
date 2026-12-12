@@ -10,9 +10,13 @@ How to maintain this library: load `maintain-cookiecutter_pywf_unlisted_blog_dem
 
 The core rule of this library: a single post opens from its own link, but one link never leads to the others. Changes that add a cross-page link, a root page, a sitemap or RSS feed, a group page, or an enumerable R2 key are design changes: ask first.
 
-README metadata lives in YAML front matter (`blog_id`, `description`, `author`, `created_at`, `updated_at`); the public link is not a field. Every build writes the local link line `🔗 <url> <!-- local-link -->` right below the H1 of each source README (`local_link.sync_local_link`), so a markdown previewer shows the page's link clickable; the build strips it from `index.html` and `index.md`, and nothing reads it back. The build also adds the page info card (主题 / 作者 / dates / link rows, the 📖🤖 AI 伴读 row, buttons including `Copy share text`) and publishes `index.md` next to `index.html`; never write those, or the local link line, by hand. Every build also writes `llms.txt` (subgroups) and `llms-full.txt` (subgroups and posts) into `.claude/skills/ulblog-search/` for the `ulblog-search` skill (`llms_txt.write_llms_txt`); they list every page, so they stay local and are never published or hand-edited.
+The design, decisions and writing standard live in the `ulblog-blog-standard` skill (the single source of truth; the Sphinx docs hold only the API reference).
 
-- Never run a `ulblog-*-real-run` task that touches R2 (`publish`, `all`, `deploy`, `delete-orphans`): print the command for the user. Local real-runs (`repair-blog-ids`, `update-subgroup`, `build`) are fine.
+README metadata lives in YAML front matter (`blog_id`, `description`, `author`, `created_at`, `updated_at`, and the optional `draft: true` that keeps a post unpublished); the public link is not a field. Every build writes the local link line `🔗 <url> <!-- local-link -->` right below the H1 of each source README (`local_link.sync_local_link`), so a markdown previewer shows the page's link clickable; the build strips it from `index.html` and `index.md`, and nothing reads it back. The build also adds the page info card (主题 / 作者 / dates / link rows, the 📖🤖 AI 伴读 row, buttons including `Copy share text`) and publishes `index.md` next to `index.html`; never write those, or the local link line, by hand. Every build also writes `llms.txt` (subgroups) and `llms-full.txt` (subgroups and posts) into `.claude/skills/ulblog-search/` for the `ulblog-search` skill (`llms_txt.write_llms_txt`); they list every page, so they stay local and are never published or hand-edited.
+
+- The two everyday tasks are `ulblog-build[-real-run]` (repair → update-subgroup → check → build, local) and `ulblog-deploy[-real-run]` (upload to R2); single steps go through the `ulblog` CLI.
+- Never run `ulblog-deploy-real-run` or `ulblog-delete-orphans-real-run` (they touch R2): print the command for the user. `ulblog-build-real-run` and the CLI's local `--real-run` steps (`repair-blog-ids`, `update-subgroup`, `build`) are fine.
+- `publish` and `delete-orphans` refuse a stale build (`build_manifest`), and `delete-orphans` refuses to remove a page whose `blog_id` is still in a non-draft README. `repair-blog-ids` never replaces an INVALID `blog_id`. Don't weaken these guards.
 - All config (bucket, domain, prefix, R2 credentials) lives in the `[env]` config section of `mise.toml`, read by `config.Config.load()`; secrets come from `home-secret-toml`. There are no `.env` files. Never print the `ULBLOG_R2_ACCESS_KEY`, `ULBLOG_R2_SECRET_KEY` or `ULBLOG_R2_ENDPOINT` values.
 
 <!-- END project block -->
@@ -70,13 +74,11 @@ This repo follows the pywf open-source Python library template. **Before creatin
 
 ## Current Status
 
-Ported from a private production blog system into this seed on 2026-11-29. Not yet committed (no git write was done). Open items:
+Ported from a private production blog system into this seed on 2026-11-29. Open items:
 
-- **Not committed.** All changes are in the working tree; see the handoff commands in the porting report.
 - **Real R2 publish verified on the test bucket.** `index.md` is served as `text/markdown; charset=utf-8` (checked 2026-12-11 with curl).
 - **Not yet parameterized.** The seed values to turn into cookiecutter parameters (bucket `ubdemo-seed-bucket`, domain `ubdemo-blogs.example.com`, prefix `ubdemo-prefix/blogs`, default author `UbdemoAuthor`, title `Ubdemo Blog`) are declared nowhere in the tpl repo yet. The CLI name `ulblog` and the task / skill / env prefix `ulblog-` / `ULBLOG_` are **not** parameters: they are the template's fixed interface, the same in every generated repo (decided 2026-12-11). Keep the two apart: never put `ulblog` in a seed value.
-- **Model fields lack trailing `#:` comments.** Fields are fenced with `# fmt: off` / `# fmt: on`, but documented in class docstrings instead of per-field comments.
-- **`updated_at` is maintained by hand.** No tool bumps it when a body changes.
+- **`updated_at` is maintained by hand.** No tool bumps it; `check blogs` only warns when a body changed against git HEAD while `updated_at` did not.
 - **A hand-written AI reader link only fails `check`.** The build still renders such a page (with two AI reader links); only `blog_id` gates the build.
 - **No retired blog_id registry.** By decision; see `maintain-cookiecutter_pywf_unlisted_blog_demo-base` `02-core-invariants.md`.
 - **Public path equals bucket prefix.** A Cloudflare Transform Rule with a separate public prefix is not supported.

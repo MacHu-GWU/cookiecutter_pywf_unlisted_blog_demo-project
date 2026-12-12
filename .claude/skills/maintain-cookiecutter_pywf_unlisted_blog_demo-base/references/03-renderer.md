@@ -16,7 +16,7 @@ description: "How renderer.py turns a README.md into a self-contained HTML page:
    - `_MermaidPreprocessor` (priority 27) stashes ```` ```mermaid ```` blocks as escaped `<pre class="mermaid">`.
    - `_FencedCodePreprocessor` (priority 26, before the built-in `fenced_code` at 25) highlights other fenced blocks with Pygments (`linenos="table"`, class `codehilite`) under a header bar with the language and a Copy button.
 4. `header_html` is spliced in right after the first `</h1>` of the converted body (at the top if there is no H1). The TOC therefore sits below the header.
-5. The page shell inlines `static/blog.css`, the Pygments `default` style and `static/copy.js`, appends `head_html` inside `<head>`, loads mermaid 11 from `_MERMAID_CDN`, and adds the robots and referrer meta tags (`02-core-invariants.md`).
+5. The page shell inlines `static/blog.css`, the Pygments `default` style and `static/copy.js`, appends `head_html` inside `<head>` (description, Open Graph tags, the `index.md` alternate link, from `page.render_head_html`), loads mermaid 11 from `_MERMAID_CDN` only when the body has a `<pre class="mermaid">` (a third-party script on a page that needs none is pure exposure), and adds the robots and referrer meta tags (`02-core-invariants.md`).
 
 ---
 
@@ -36,7 +36,7 @@ The output is one self-contained file. Images are not rewritten: relative paths 
 
 ## 3. Known limitations
 
-- Python-Markdown is not CommonMark: a nested list item needs 4 spaces of indentation. The user docs say so (`docs/source/02-Writing-A-Blog/index.rst`).
+- Python-Markdown is not CommonMark: a nested list item needs 4 spaces of indentation. The writing standard says so (the writing-style reference of the `ulblog-blog-standard` skill).
 - The fenced-code regexes match only blocks that start at column 0.
 - mermaid is pinned to major version 11 on the CDN; the `@{ shape: ... }` node syntax needs 11.3 or later. Before a major bump, validate every mermaid block in `blogs/` with `mise run ulblog-check-mermaid` against the new version.
 

@@ -14,6 +14,7 @@ then checks the keys, bodies and Content-Types through the mocked
 from cookiecutter_pywf_unlisted_blog_demo.publisher import BuildArtifactsMissingError
 from cookiecutter_pywf_unlisted_blog_demo.publisher import DeleteReport
 from cookiecutter_pywf_unlisted_blog_demo.publisher import PublishReport
+from cookiecutter_pywf_unlisted_blog_demo.publisher import UnsafeDeleteError
 from cookiecutter_pywf_unlisted_blog_demo.publisher import _MAX_OBJECT_BYTES
 from cookiecutter_pywf_unlisted_blog_demo.publisher import delete_r2_orphans
 from cookiecutter_pywf_unlisted_blog_demo.publisher import publish_all_blogs
@@ -25,11 +26,12 @@ import re
 import shutil
 from pathlib import Path
 
+from cookiecutter_pywf_unlisted_blog_demo.build_manifest import StaleBuildError
 from cookiecutter_pywf_unlisted_blog_demo.builder import build_all_blogs
 from cookiecutter_pywf_unlisted_blog_demo.constants import LOCAL_LINK_MARKER
-from cookiecutter_pywf_unlisted_blog_demo.local_link import strip_local_link
 from cookiecutter_pywf_unlisted_blog_demo.paths import path_enum
 from cookiecutter_pywf_unlisted_blog_demo.tests.mock_aws import BaseMockAwsTest
+from cookiecutter_pywf_unlisted_blog_demo.update_subgroup import update_all_subgroups
 from cookiecutter_pywf_unlisted_blog_demo.utils import is_valid_blog_id
 
 
@@ -773,16 +775,95 @@ class TestPublishedKeysAreUnguessable(BaseMockAwsTest):
         for filenames in by_id.values():
             assert {"index.html", "index.md"} <= filenames
 
-        # index.md goes live as text/markdown, byte-identical to its source.
+        # index.md goes live as text/markdown, byte-identical to the built one.
         for b in build_report.built:
             obj = self.s3_client.get_object(
                 Bucket=self.bucket, Key=f"{self.prefix}/{b.blog_id}/index.md"
             )
             assert obj["ContentType"] == "text/markdown; charset=utf-8"
-            # The source minus its local link line, which never leaves the machine.
-            source = b.md_path.read_text(encoding="utf-8")
-            assert obj["Body"].read() == strip_local_link(source).encode("utf-8")
-            assert LOCAL_LINK_MARKER in source
+            body = obj["Body"].read()
+            assert body == (b.out_dir / "index.md").read_bytes()
+            # The local link line never leaves the machine.
+            assert LOCAL_LINK_MARKER in b.md_path.read_text(encoding="utf-8")
+            assert LOCAL_LINK_MARKER.encode("utf-8") not in body
+
+
+class TestBuildGuards(BaseMockAwsTest):
+    """publish / delete-orphans refuse a stale build or an unsafe delete."""
+
+    use_mock = True
+    bucket = "ubdemo-seed-bucket"
+
+    @classmethod
+    def setup_class_post_hook(cls):
+        cls.create_s3_bucket(bucket_name=cls.bucket)
+
+    def _site(self, tmp_path, prefix):
+        dir_blogs = tmp_path / "blogs"
+        shutil.copytree(path_enum.dir_blogs, dir_blogs)
+        dir_built = tmp_path / "out"
+        kwargs = dict(domain=DOMAIN, prefix=prefix, dir_blogs=dir_blogs)
+        build_all_blogs(**kwargs, dir_built=dir_built, real_run=True, workers=1)
+        common = dict(
+            s3_client=self.s3_client,
+            bucket=self.bucket,
+            prefix=prefix,
+            domain=DOMAIN,
+            dir_built=dir_built,
+            dir_blogs=dir_blogs,
+        )
+        return dir_blogs, dir_built, kwargs, common
+
+    def _post(self, dir_blogs: Path) -> Path:
+        return next(
+            p for p in dir_blogs.rglob("README.md") if p.parent.name[0].isdigit()
+        )
+
+    def test_publish_refuses_a_stale_build(self, tmp_path):
+        dir_blogs, _, _, common = self._site(tmp_path, "guard-publish")
+        publish_all_blogs(**common, real_run=False)
+        post = self._post(dir_blogs)
+        post.write_text(post.read_text("utf-8") + "\nMore.\n", encoding="utf-8")
+        with pytest.raises(StaleBuildError):
+            publish_all_blogs(**common, real_run=True)
+        with pytest.raises(StaleBuildError):
+            delete_r2_orphans(**common)
+
+    def test_delete_refuses_after_a_skipped_page(self, tmp_path):
+        dir_blogs, dir_built, kwargs, common = self._site(tmp_path, "guard-skip")
+        sg = next(
+            p
+            for p in dir_blogs.rglob("README.md")
+            if p.parent.name.endswith("subgroup")
+        )
+        text = sg.read_text("utf-8")
+        sg.write_text(re.sub(r"blog_id: \S+", "blog_id: bad", text, count=1), "utf-8")
+        build_all_blogs(**kwargs, dir_built=dir_built, real_run=True, workers=1)
+        with pytest.raises(UnsafeDeleteError, match="skipped"):
+            delete_r2_orphans(**common)
+
+    def test_delete_refuses_an_orphan_still_in_a_readme(self, tmp_path):
+        dir_blogs, dir_built, kwargs, common = self._site(tmp_path, "guard-kept")
+        publish_all_blogs(**common, real_run=True)
+        # The post folder moves out of blogs/: its page is no longer built,
+        # but the subgroup README's 文章目录 still names it.
+        post = self._post(dir_blogs)
+        shutil.move(str(post.parent), str(tmp_path / "moved-out"))
+        build_all_blogs(**kwargs, dir_built=dir_built, real_run=True, workers=1)
+        with pytest.raises(UnsafeDeleteError, match="still appear"):
+            delete_r2_orphans(**common)
+
+    def test_draft_takes_a_post_down(self, tmp_path):
+        dir_blogs, dir_built, kwargs, common = self._site(tmp_path, "guard-draft")
+        publish_all_blogs(**common, real_run=True)
+        post = self._post(dir_blogs)
+        text = post.read_text("utf-8")
+        post.write_text(text.replace("\n---\n", "\ndraft: true\n---\n", 1), "utf-8")
+        update_all_subgroups(**kwargs, real_run=True)
+        build_all_blogs(**kwargs, dir_built=dir_built, real_run=True, workers=1)
+        report = delete_r2_orphans(**common, real_run=True)
+        assert report.deleted
+        assert all("/" in k for k in report.deleted)
 
 
 if __name__ == "__main__":

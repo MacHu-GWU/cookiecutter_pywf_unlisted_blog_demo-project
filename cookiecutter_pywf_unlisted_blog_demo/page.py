@@ -45,6 +45,7 @@ from .constants import PAGE_INFO_LABEL_DESCRIPTION
 from .constants import PAGE_INFO_LABEL_SUBGROUP_LINK
 from .constants import PAGE_INFO_LABEL_UPDATED_AT
 from .constants import RAW_MD_FILENAME
+from .models import Link
 
 
 class PageKindEnum(str, enum.Enum):
@@ -72,6 +73,7 @@ class PageSpec:
     author: str = ""  #: Blog only; empty if not VALID.
     created_at: str = ""  #: ``YYYY-MM-DD``; empty if not VALID.
     updated_at: str = ""  #: ``YYYY-MM-DD``; empty if not VALID.
+    toc: list[Link] | None = None  #: Subgroup only: the 文章目录, rendered at build time.
     # fmt: on
 
 
@@ -193,13 +195,26 @@ def render_page_header_html(spec: PageSpec) -> str:
 
 def render_head_html(spec: PageSpec) -> str:
     """
-    Extra ``<head>`` tags: the description for link previews, and a
-    ``rel="alternate"`` link so an agent that fetched the HTML finds the raw
-    markdown.
+    Extra ``<head>`` tags:
+
+    - a ``rel="alternate"`` link, so an agent that fetched the HTML finds the
+      raw markdown;
+    - the description, for search-free link previews;
+    - Open Graph tags (``og:title``, ``og:description``, ``og:type``,
+      ``og:url``), so a link pasted into a chat app shows a proper card.
+      ``og:url`` is the page's own URL: it names no other page.
     """
     tags = [f'<link rel="alternate" type="text/markdown" href="{RAW_MD_FILENAME}">']
     if spec.description:
         tags.append(
             f'<meta name="description" content="{html.escape(spec.description)}">'
         )
+    if spec.title:
+        tags.append(f'<meta property="og:title" content="{html.escape(spec.title)}">')
+    if spec.description:
+        tags.append(
+            f'<meta property="og:description" content="{html.escape(spec.description)}">'
+        )
+    tags.append('<meta property="og:type" content="article">')
+    tags.append(f'<meta property="og:url" content="{html.escape(spec.page_url)}">')
     return "\n".join(tags) + "\n"

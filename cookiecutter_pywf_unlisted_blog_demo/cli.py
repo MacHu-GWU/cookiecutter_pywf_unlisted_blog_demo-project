@@ -11,7 +11,7 @@ Command groups:
 - ``ulblog check groups|subgroups|blogs`` — validate README.md files.
 - ``ulblog init group|subgroup|blog`` — initialize README.md.
 - Other top-level commands: ``log``, ``build``, ``publish``, ``delete-orphans``,
-  ``repair-blog-ids``, ``update-subgroup``, ``generate-index``,
+  ``repair-blog-ids``, ``update-subgroup``,
   ``new-blog-id``, ``is-valid-blog-id``, ``build-blog-url``.
 
 Conventions:
@@ -35,22 +35,28 @@ import fire
 from botocore.exceptions import ClientError
 
 from . import api
+from .build_manifest import StaleBuildError
 from .builder import build_all_blogs
 from .config import Config
 from .config import ConfigError
 from .defaults import resolve_blog_path
 from .defaults import resolve_group_path
 from .defaults import resolve_subgroup_path
-from .models import BlogDoc
-from .models import Link
-from .parser import parse_blog
+from .freshness import collect_date_problems
+from .freshness import find_stale_updated_at
 from .init import init_blog as _init_blog
 from .init import init_group as _init_group
 from .init import init_subgroup as _init_subgroup
+from .models import BlogDoc
+from .models import Link
+from .parser import parse_blog
+from .paths import path_enum
 from .publisher import BuildArtifactsMissingError
+from .publisher import UnsafeDeleteError
 from .publisher import delete_r2_orphans
 from .publisher import publish_all_blogs
 from .repair import DuplicateBlogIdError
+from .repair import InvalidBlogIdError
 from .repair import repair_blog_ids as _repair_blog_ids
 from .update_subgroup import update_all_subgroups
 from .utils import build_blog_url
@@ -168,6 +174,7 @@ def _blog_doc_to_json(doc: BlogDoc) -> dict:
         "blog_id": _field_json(doc.metadata.blog_id),
         "description": _field_json(doc.metadata.description),
         "author": _field_json(doc.metadata.author),
+        "draft": _field_json(doc.metadata.draft),
         "created_at": _field_json(doc.metadata.created_at),
         "updated_at": _field_json(doc.metadata.updated_at),
         "h1": _field_json(doc.prop.h1),
@@ -254,32 +261,38 @@ class CheckCli:
         total = 0
         for group, subgroup in result.flatten():
             total += 1
-            if api.all_doc_field_valid(subgroup.doc):
+            problems = api.collect_doc_problems(subgroup.doc)
+            problems += collect_date_problems(subgroup.doc.metadata)
+            if not problems:
                 continue
             errors += 1
-            problems = api.collect_doc_problems(subgroup.doc)
             print(f"- [{total}] {subgroup.path}")
             for p in problems:
                 print(f"       {p}")
         _print_check_summary("subgroup", total, errors)
 
     def blogs(self, dir_blogs: str | None = None) -> None:
-        """Check that the README.md of every Blog is valid."""
-        result = api.list_blogs(
-            dir_blogs=Path(dir_blogs) if dir_blogs else None,
-            valid_only=False,
-        )
+        """
+        Check that the README.md of every Blog is valid, and warn (without
+        failing) about posts whose body changed against git HEAD while
+        ``updated_at`` did not.
+        """
+        path_blogs = Path(dir_blogs) if dir_blogs else path_enum.dir_blogs
+        result = api.list_blogs(dir_blogs=path_blogs, valid_only=False)
         errors = 0
         total = 0
         for group, subgroup, blog in result.flatten():
             total += 1
-            if api.all_doc_field_valid(blog.doc):
+            problems = api.collect_doc_problems(blog.doc)
+            problems += collect_date_problems(blog.doc.metadata)
+            if not problems:
                 continue
             errors += 1
-            problems = api.collect_doc_problems(blog.doc)
             print(f"- [{total}] {blog.path}")
             for p in problems:
                 print(f"       {p}")
+        for path in find_stale_updated_at(path_blogs):
+            print(f"⚠️  body changed since git HEAD but updated_at did not: {path}")
         _print_check_summary("blog", total, errors)
 
 
@@ -426,11 +439,12 @@ class Cli:
     ) -> None:
         """
         Scan every subgroup and blog README under ``blogs/`` and assign a
-        ``blog_id`` where it is missing or invalid.
+        ``blog_id`` where it is missing.
 
         - A VALID ``blog_id`` is never touched (it never changes for life).
-        - MISSING / INVALID ones get new IDs in bulk.
-        - A duplicate ``blog_id`` fails at once, before any file is written.
+        - MISSING ones get new IDs in bulk.
+        - An INVALID or duplicate ``blog_id`` fails at once, before any file is
+          written: restore it by hand.
 
         :param verbose: If True, print the checks / changes file by file.
         :param print_json: If True (the default), print the final result JSON to stdout.
@@ -444,6 +458,13 @@ class Cli:
         except DuplicateBlogIdError as e:
             print(
                 "🚨 Duplicate blog_id detected. Refusing to proceed.",
+                file=sys.stderr,
+            )
+            print(str(e), file=sys.stderr)
+            sys.exit(2)
+        except InvalidBlogIdError as e:
+            print(
+                "🚨 Invalid blog_id detected. Refusing to proceed.",
                 file=sys.stderr,
             )
             print(str(e), file=sys.stderr)
@@ -585,6 +606,7 @@ class Cli:
                     ],
                     "link_updated": [str(p) for p in report.link_updated],
                     "llms_txt_updated": [str(p) for p in report.llms_txt_updated],
+                    "drafts": [str(p) for p in report.drafts],
                 }
             )
 
@@ -596,6 +618,7 @@ class Cli:
         prefix: str | None = None,
         domain: str | None = None,
         dir_built: str | None = None,
+        dir_blogs: str | None = None,
         real_run: bool = False,
         verbose: bool = False,
         print_json: bool = True,
@@ -604,6 +627,8 @@ class Cli:
         Sync ``tmp/blogs/`` up to the R2 bucket.
 
         Uploads only, never deletes; orphans are handled by ``delete-orphans``.
+        Refuses (exit 2) when the build is stale: made from other sources, or
+        with another domain or prefix (see :mod:`.build_manifest`).
 
         :param domain: Public domain (to show full URLs in logs and the JSON report).
         :param verbose: If True, print the HEAD/PUT steps per object to stderr.
@@ -625,7 +650,12 @@ class Cli:
                 dir_built=Path(dir_built) if dir_built else None,
                 real_run=real_run,
                 verbose=verbose,
+                dir_blogs=Path(dir_blogs) if dir_blogs else path_enum.dir_blogs,
             )
+        except StaleBuildError as e:
+            print("🚨 REFUSED TO PUBLISH", file=sys.stderr)
+            print(str(e), file=sys.stderr)
+            sys.exit(2)
         except ClientError as e:
             _exit_on_r2_error(e, config)
         except (FileNotFoundError, NotADirectoryError, ValueError, OSError) as e:
@@ -667,12 +697,17 @@ class Cli:
         prefix: str | None = None,
         domain: str | None = None,
         dir_built: str | None = None,
+        dir_blogs: str | None = None,
         real_run: bool = False,
         verbose: bool = False,
         print_json: bool = True,
     ) -> None:
         """
         Compare local ``tmp/blogs/`` with the R2 bucket prefix; list / delete orphans.
+
+        Refuses (exit 2) when the build is missing or stale, when the last
+        build skipped a page, or when an orphan's ``blog_id`` is still in a
+        README that is not a draft.
 
         :param domain: Public domain (to show full URLs in logs).
         :param verbose: If True, print key by key.
@@ -694,8 +729,9 @@ class Cli:
                 dir_built=Path(dir_built) if dir_built else None,
                 real_run=real_run,
                 verbose=verbose,
+                dir_blogs=Path(dir_blogs) if dir_blogs else path_enum.dir_blogs,
             )
-        except BuildArtifactsMissingError as e:
+        except (BuildArtifactsMissingError, StaleBuildError, UnsafeDeleteError) as e:
             print("🚨🚨🚨 REFUSED TO DELETE 🚨🚨🚨", file=sys.stderr)
             print(str(e), file=sys.stderr)
             sys.exit(2)

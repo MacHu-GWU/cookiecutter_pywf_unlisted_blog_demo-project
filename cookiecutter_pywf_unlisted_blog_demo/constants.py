@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 
 """
-Module-level constants. For the design, see ``docs/source/04-Design/index.rst``.
+Module-level constants. For the design, see the ``ulblog-blog-standard`` skill
+(``.claude/skills/ulblog-blog-standard/references/00-design.md``).
 """
 
 import enum
@@ -83,8 +84,8 @@ class MetadataKeyEnum(str, enum.Enum):
     """
     Keys of the YAML front matter, in the order the emitter writes them.
 
-    Subgroups and blogs share all keys except ``author``, which only blogs have.
-    Groups have no front matter.
+    Subgroups and blogs share all keys except ``author`` and ``draft``, which
+    only blogs have. Groups have no front matter.
     """
 
     # fmt: off
@@ -93,6 +94,7 @@ class MetadataKeyEnum(str, enum.Enum):
     author = "author"  #: Blog only.
     created_at = "created_at"  #: ``YYYY-MM-DD``, the day the document was created.
     updated_at = "updated_at"  #: ``YYYY-MM-DD``, the last day the body changed.
+    draft = "draft"  #: Blog only, optional. ``true`` keeps the post unpublished; written only when true.
     # fmt: on
 
 

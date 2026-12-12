@@ -80,10 +80,12 @@ def test():
     _ = api.DocUpdate
     _ = api.RepairReport
     _ = api.DuplicateBlogIdError
+    _ = api.InvalidBlogIdError
     _ = api.repair_blog_ids
     _ = api.SubGroupUpdateItem
     _ = api.SubGroupUpdateReport
     _ = api.select_toc_blogs
+    _ = api.build_toc_links
     _ = api.update_all_subgroups
     _ = api.build_deeplink
     _ = api.build_blog_prompt
@@ -113,6 +115,16 @@ def test():
     _ = api.is_copyable_asset
     _ = api.BuiltBlog
     _ = api.SkippedBlog
+    _ = api.MANIFEST_SUFFIX
+    _ = api.BuildManifest
+    _ = api.StaleBuildError
+    _ = api.manifest_path
+    _ = api.fingerprint_sources
+    _ = api.write_build_manifest
+    _ = api.read_build_manifest
+    _ = api.check_build_is_fresh
+    _ = api.collect_date_problems
+    _ = api.find_stale_updated_at
     _ = api.BuildReport
     _ = api.build_one_blog
     _ = api.build_all_blogs
@@ -121,6 +133,7 @@ def test():
     _ = api.PublishReport
     _ = api.DeleteReport
     _ = api.BuildArtifactsMissingError
+    _ = api.UnsafeDeleteError
     _ = api.publish_all_blogs
     _ = api.delete_r2_orphans
 

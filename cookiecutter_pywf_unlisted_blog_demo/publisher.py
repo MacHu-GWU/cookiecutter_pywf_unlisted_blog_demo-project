@@ -13,7 +13,7 @@ Output: a series of ``PutObject`` calls against the R2 bucket.
 :func:`publish_all_blogs` **only uploads** and never deletes an R2 object;
 deleting orphans is the separate :func:`delete_r2_orphans`.
 
-Design and constraints (see ``docs/source/04-Design``):
+Design and constraints:
 
 - ``real_run`` semantics: the default ``False`` means dry-run (report only, touch
   nothing). A real upload or delete requires an explicit ``real_run=True``:
@@ -32,6 +32,14 @@ Design and constraints (see ``docs/source/04-Design``):
 - ``Content-Type`` is set explicitly: ``.html`` → ``text/html``, images by
   extension; other extensions use the :mod:`mimetypes` guess, falling back to
   ``application/octet-stream``.
+- Stale-build guard: given ``dir_blogs`` (the CLI always passes it), both
+  functions first check the build manifest (:mod:`.build_manifest`) and
+  refuse a build made from other sources, domain or prefix.
+- Orphan guard: :func:`delete_r2_orphans` also refuses when the last build
+  skipped a page (its objects would look like orphans), or when an orphan's
+  ``blog_id`` still appears in a README under ``dir_blogs`` that is not a
+  draft (the page was meant to stay; the build just did not produce it).
+  Marking a post ``draft: true`` is how to take it down on purpose.
 - Uploads run in key alphabetical order, so two runs on the same input produce
   identical PublishReports, which makes them easy to diff.
 """
@@ -47,6 +55,8 @@ from pathlib import Path
 
 from .constants import ALLOWED_PUBLIC_FILE_EXTS
 from .constants import RAW_MD_FILENAME
+from .build_manifest import check_build_is_fresh
+from .parser import parse_blog
 from .logger import logger
 from .paths import path_enum
 
@@ -243,6 +253,7 @@ def publish_all_blogs(
     dir_built: Path | None = None,
     real_run: bool = False,
     verbose: bool = False,
+    dir_blogs: Path | None = None,
 ) -> PublishReport:
     """
     Sync every file under ``dir_built`` to ``s3://<bucket>/<prefix>/``.
@@ -274,12 +285,17 @@ def publish_all_blogs(
     :param real_run: defaults to ``False``, i.e. dry-run. Only ``True`` uploads.
     :param verbose: defaults to ``False`` (silent). ``True`` logs progress per
         file.
+    :param dir_blogs: the source folder. When given, the build manifest must
+        match it and ``domain`` / ``prefix`` (:func:`~.build_manifest.check_build_is_fresh`);
+        ``None`` skips the check.
 
     :returns: :class:`PublishReport`.
 
     :raises FileNotFoundError: ``dir_built`` does not exist.
     :raises NotADirectoryError: ``dir_built`` is not a directory.
     :raises ValueError: a file exceeds the single-part upload size limit.
+    :raises ~.build_manifest.StaleBuildError: the build does not match
+        ``dir_blogs`` or the config.
     """
     with logger.disabled(disable=not verbose):
         return _publish_all_blogs_impl(
@@ -289,6 +305,7 @@ def publish_all_blogs(
             domain=domain,
             dir_built=dir_built,
             real_run=real_run,
+            dir_blogs=dir_blogs,
         )
 
 
@@ -370,11 +387,14 @@ def _publish_all_blogs_impl(
     domain: str,
     dir_built: Path | None,
     real_run: bool,
+    dir_blogs: Path | None = None,
 ) -> PublishReport:
     if dir_built is None:
         dir_built = path_enum.dir_tmp_blogs
 
     _validate_dir_built(dir_built)
+    if dir_blogs is not None:
+        check_build_is_fresh(dir_built, dir_blogs, domain=domain, prefix=prefix)
 
     prefix = prefix.strip("/")
     uploaded: list[PublishedObject] = []
@@ -423,6 +443,32 @@ def _count_local_index_html(dir_built: Path) -> int:
     return sum(1 for _ in dir_built.rglob("index.html"))
 
 
+class UnsafeDeleteError(RuntimeError):
+    """Deleting the orphans now could take down a page that should stay live."""
+
+
+def _blog_id_of_key(key: str, prefix: str) -> str:
+    """``<prefix>/<blog_id>/<file>`` -> ``<blog_id>``."""
+    return key[len(prefix) + 1 :].split("/", 1)[0]
+
+
+def _find_kept_blog_ids(dir_blogs: Path, blog_ids: set[str]) -> dict[str, list[Path]]:
+    """
+    Which of ``blog_ids`` still appear in the raw text of a README under
+    ``dir_blogs`` that is not a draft: its front matter, its local link line,
+    or a subgroup's 文章目录.
+    """
+    found: dict[str, list[Path]] = {}
+    for readme in sorted(dir_blogs.rglob("README.md")):
+        text = readme.read_text(encoding="utf-8")
+        hits = [bid for bid in blog_ids if bid in text]
+        if not hits or parse_blog(text).metadata.is_draft:
+            continue
+        for bid in hits:
+            found.setdefault(bid, []).append(readme)
+    return found
+
+
 class BuildArtifactsMissingError(RuntimeError):
     """Raised by ``delete_r2_orphans`` when no local ``index.html`` exists.
 
@@ -455,6 +501,7 @@ def delete_r2_orphans(
     dir_built: Path | None = None,
     real_run: bool = False,
     verbose: bool = False,
+    dir_blogs: Path | None = None,
 ) -> DeleteReport:
     """
     Compare ``dir_built`` with the remote ``s3://<bucket>/<prefix>/``, list
@@ -479,6 +526,11 @@ def delete_r2_orphans(
     :raises FileNotFoundError: ``dir_built`` does not exist.
     :raises NotADirectoryError: ``dir_built`` is not a directory.
     :raises BuildArtifactsMissingError: no ``index.html`` under ``dir_built``.
+    :raises ~.build_manifest.StaleBuildError: given ``dir_blogs``, the build
+        does not match it or the config.
+    :raises UnsafeDeleteError: given ``dir_blogs``, the last build skipped a
+        page, or an orphan's ``blog_id`` is still in a README that is not a
+        draft.
     """
     with logger.disabled(disable=not verbose):
         return _delete_r2_orphans_impl(
@@ -488,6 +540,7 @@ def delete_r2_orphans(
             domain=domain,
             dir_built=dir_built,
             real_run=real_run,
+            dir_blogs=dir_blogs,
         )
 
 
@@ -498,11 +551,23 @@ def _delete_r2_orphans_impl(
     domain: str,
     dir_built: Path | None,
     real_run: bool,
+    dir_blogs: Path | None = None,
 ) -> DeleteReport:
     if dir_built is None:
         dir_built = path_enum.dir_tmp_blogs
 
     _validate_dir_built(dir_built)
+    if dir_blogs is not None:
+        manifest = check_build_is_fresh(
+            dir_built, dir_blogs, domain=domain, prefix=prefix
+        )
+        if manifest.skipped:
+            raise UnsafeDeleteError(
+                "🚨 The last build skipped pages with a bad blog_id, so their "
+                "objects on R2 would look like orphans. Fix them first "
+                "(`ulblog check blogs`), rebuild, then retry:\n  "
+                + "\n  ".join(manifest.skipped)
+            )
 
     if _count_local_index_html(dir_built) == 0:
         raise BuildArtifactsMissingError(
@@ -530,6 +595,21 @@ def _delete_r2_orphans_impl(
 
     orphans = sorted(set(remote_keys) - local_keys)
     logger.info(f"🔍 orphans: {len(orphans)}")
+    if dir_blogs is not None:
+        kept = _find_kept_blog_ids(
+            dir_blogs, {_blog_id_of_key(k, prefix) for k in orphans}
+        )
+        if kept:
+            lines = [
+                f"  {bid}: " + ", ".join(str(p) for p in paths)
+                for bid, paths in sorted(kept.items())
+            ]
+            raise UnsafeDeleteError(
+                "🚨 These orphans still appear in a README that is not a draft. "
+                "Run `mise run ulblog-build-real-run` (it refreshes 文章目录), "
+                "or set `draft: true` to take a post down on purpose:\n"
+                + "\n".join(lines)
+            )
     for k in orphans:
         logger.info(f"  {'🗑️ ' if real_run else '📝'} {_key_to_url(domain, k)}")
 

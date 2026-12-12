@@ -67,7 +67,7 @@ class SubGroupUpdateReport:
 def select_toc_blogs(blogs: list) -> list:
     """
     The blogs of one subgroup that get a TOC entry, in folder order: those
-    whose ``blog_id`` and H1 are both VALID.
+    whose ``blog_id`` and H1 are both VALID and that are not drafts.
 
     The builder uses the same selection for the subgroup's AI reader link, so
     the 文章目录 and the AI reader prompt always list the same posts.
@@ -82,17 +82,24 @@ def select_toc_blogs(blogs: list) -> list:
     return [
         blog
         for blog in blogs
-        if blog.doc.metadata.blog_id.is_valid and blog.doc.prop.h1.is_valid
+        if blog.doc.metadata.blog_id.is_valid
+        and blog.doc.prop.h1.is_valid
+        and not blog.doc.metadata.is_draft
     ]
 
 
-def _build_toc_links(blog_docs: list, domain: str, prefix: str) -> list[Link]:
-    """Build the TOC Link list of one subgroup, linking each post's page."""
+def build_toc_links(blog_docs: list, domain: str, prefix: str) -> list[Link]:
+    """
+    The 文章目录 entries of one subgroup, linking each post's page: the posts
+    :func:`select_toc_blogs` picks. ``update-subgroup`` writes them into the
+    README; the build renders the same list onto the published page.
+    """
     selected = select_toc_blogs(blog_docs)
     for blog in blog_docs:
         if blog not in selected:
             title = blog.doc.prop.h1.value or blog.blog_folder_name
-            logger.info(f"    SKIP (incomplete): {title}")
+            reason = "draft" if blog.doc.metadata.is_draft else "incomplete"
+            logger.info(f"    SKIP ({reason}): {title}")
     return [
         Link(
             title=blog.doc.prop.h1.value,
@@ -175,7 +182,7 @@ def update_all_subgroups(
                 logger.info(f"  Processing: {readme_path}")
 
                 # Build the new toc
-                new_toc = _build_toc_links(
+                new_toc = build_toc_links(
                     blog_docs=sg_entry.blogs,
                     domain=domain,
                     prefix=prefix,

@@ -1,6 +1,6 @@
 # 图片、代码附件与 HTML 附页
 
-> 管辖范围：博客目录里除 `README.md` 之外的所有文件。README.md 本身的格式见 [02-document-contract.md](02-document-contract.md)。上传细节见 `docs/source/03-Publishing-To-R2/index.rst` 的 How Upload Works 一节。
+> 管辖范围：博客目录里除 `README.md` 之外的所有文件。README.md 本身的格式见 [02-document-contract.md](02-document-contract.md)。上传细节见 [13-publishing-to-r2.md](13-publishing-to-r2.md) 第 4 节，为什么构建不处理图片见 [00-design.md](00-design.md) 第 7 节。
 
 ---
 

@@ -247,6 +247,17 @@ def render_markdown_to_html(
         m = _H1_RE.search(body_md)
         title = m.group(1).strip() if m else _DEFAULT_TITLE
 
+    # mermaid.js is fetched from a third-party CDN: only pages that draw a
+    # diagram pay for it (and tell the CDN about the reader).
+    mermaid_script = ""
+    if '<pre class="mermaid">' in body_html:
+        mermaid_script = (
+            '<script type="module">\n'
+            f"import mermaid from '{_MERMAID_CDN}';\n"
+            "mermaid.initialize({ startOnLoad: true });\n"
+            "</script>\n"
+        )
+
     pygments_css = HtmlFormatter(style="default").get_style_defs(".codehilite")
     title_safe = _html.escape(title)
 
@@ -267,10 +278,7 @@ def render_markdown_to_html(
         "</head>\n"
         "<body>\n"
         f"{body_html}\n"
-        '<script type="module">\n'
-        f"import mermaid from '{_MERMAID_CDN}';\n"
-        "mermaid.initialize({ startOnLoad: true });\n"
-        "</script>\n"
+        f"{mermaid_script}"
         "<script>\n"
         f"{_COPY_JS}"
         "</script>\n"

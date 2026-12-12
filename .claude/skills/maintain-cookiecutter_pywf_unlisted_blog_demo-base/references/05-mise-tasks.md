@@ -1,5 +1,5 @@
 ---
-description: "The ulblog- mise tasks: the dry-run and -real-run naming rule, which tasks an agent may run, the pipeline composites, the mermaid checker and its node tools, and the stats script. Read before adding or changing a ulblog- task, or before running one."
+description: "The ulblog- mise tasks: the dry-run and -real-run naming rule, which tasks an agent may run, the build composite, the mermaid checker and its node tools, and the stats script. Read before adding or changing a ulblog- task, or before running one."
 ---
 
 # The `ulblog-` mise Tasks
@@ -10,7 +10,9 @@ description: "The ulblog- mise tasks: the dry-run and -real-run naming rule, whi
 
 - A command that changes state has two tasks: the short name is a dry-run (`ulblog-build`), the long name does the work (`ulblog-build-real-run`). The dangerous form is the one that is harder to type.
 - Each task passes `--verbose=True --print-json=False`, for people. Scripts call `.venv/bin/ulblog` directly and parse the JSON on stdout.
-- Composite tasks chain with `&&`, so a failure stops the chain: `ulblog-check-all`, `ulblog-all[-real-run]`, `ulblog-deploy-real-run` (which runs repair and update-subgroup twice on purpose).
+- Composite tasks chain with `&&`, so a failure stops the chain: `ulblog-check-all`, `ulblog-build` (repair → update-subgroup → build, each as a dry-run, then check-all) and `ulblog-build-real-run` (repair → update-subgroup → check-all → build, all real; check runs before the build so a failing README stops it).
+- The other state-changing tasks are single CLI calls: `ulblog-deploy[-real-run]` is `ulblog publish`, `ulblog-delete-orphans[-real-run]` is `ulblog delete-orphans`. Both CLI commands pass `dir_blogs`, so they refuse a stale build (exit 2).
+- There are no tasks for single local steps. Run them through the CLI: `.venv/bin/ulblog repair-blog-ids [--real-run]`, `mise exec -- .venv/bin/ulblog update-subgroup [--real-run]`, `mise exec -- .venv/bin/ulblog build [--real-run]` (`mise exec --` loads the domain and prefix from the env).
 
 ---
 
@@ -18,11 +20,11 @@ description: "The ulblog- mise tasks: the dry-run and -real-run naming rule, whi
 
 | Tasks | Changes | Agent |
 | :--- | :--- | :--- |
-| `ulblog-list-*`, `ulblog-stats`, `ulblog-check-*`, every dry-run | nothing outside `tmp/` | may run |
-| `ulblog-repair-blog-ids-real-run`, `ulblog-update-subgroup-real-run`, `ulblog-build-real-run` | local files only | may run, after the user's yes when content files change |
-| `ulblog-publish-real-run`, `ulblog-all-real-run`, `ulblog-deploy-real-run`, `ulblog-delete-orphans-real-run` | the R2 bucket | never; print the command for the user |
+| `ulblog-list-*`, `ulblog-stats`, `ulblog-check-*`, `ulblog-build`, `ulblog-deploy`, `ulblog-delete-orphans` (the last two read R2) | nothing | may run |
+| `ulblog-build-real-run`, and the CLI `repair-blog-ids --real-run`, `update-subgroup --real-run`, `build --real-run` | local files only | may run, after the user's yes when content files change |
+| `ulblog-deploy-real-run`, `ulblog-delete-orphans-real-run`, and the CLI `publish --real-run`, `delete-orphans --real-run` | the R2 bucket | never; print the command for the user |
 
-- `ulblog-repair-blog-ids` needs no domain or prefix; `ulblog-update-subgroup` and `ulblog-build` read them from the `mise.toml` env, because links are computed from `blog_id`. `ulblog-build-real-run` also writes the local link line of every buildable source README (with the current `mise.toml` domain and prefix), so it changes files under `blogs/`, not only `tmp/blogs/`. It also rewrites `.claude/skills/ulblog-search/llms.txt` and `llms-full.txt` when they change.
+- `ulblog repair-blog-ids` needs no domain or prefix; `update-subgroup` and `build` read them from the `mise.toml` env, because links are computed from `blog_id`. `ulblog-build-real-run` changes files under `blogs/` (missing `blog_id`s, README 文章目录, the local link line of every buildable README), not only `tmp/blogs/`. It also rewrites `.claude/skills/ulblog-search/llms.txt` and `llms-full.txt` when they change, and writes `tmp/blogs-manifest.json`.
 
 ---
 

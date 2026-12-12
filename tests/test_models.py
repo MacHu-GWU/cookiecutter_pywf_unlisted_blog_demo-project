@@ -190,12 +190,23 @@ class TestSubGroupMetadata:
 class TestBlogMetadata:
     def test_field_names(self):
         assert issubclass(BlogMetadata, BaseMetadata)
-        assert list(BlogMetadata.model_fields) == BASE_METADATA_FIELDS + ["author"]
+        assert list(BlogMetadata.model_fields) == BASE_METADATA_FIELDS + [
+            "author",
+            "draft",
+        ]
 
     def test_default_missing_including_author(self):
         m = BlogMetadata()
         for name in BASE_METADATA_FIELDS + ["author"]:
             assert getattr(m, name).is_missing, name
+
+    def test_draft_defaults_to_valid_false(self):
+        m = BlogMetadata()
+        assert m.draft.is_valid
+        assert m.draft.value is False
+        assert m.is_draft is False
+        m = BlogMetadata(draft=DocField(status=FieldStatusEnum.VALID, value=True))
+        assert m.is_draft is True
 
     def test_all_valid_with_author(self):
         m = BlogMetadata(

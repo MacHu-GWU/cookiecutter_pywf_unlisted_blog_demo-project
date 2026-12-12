@@ -162,3 +162,6 @@ tests/data/emitter/tmp/
 
 # Personal mise overrides (real bucket, domain, secret key paths). mise loads it on top of mise.toml.
 mise.local.toml
+# Local search index of the ulblog-search skill: rewritten by every build, lists every page.
+.claude/skills/ulblog-search/llms.txt
+.claude/skills/ulblog-search/llms-full.txt

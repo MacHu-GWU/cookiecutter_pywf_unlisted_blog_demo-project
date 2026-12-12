@@ -1,6 +1,6 @@
 # 仓库目录结构与命名
 
-> 管辖范围：目录怎么摆、目录怎么起名、每一层放多少东西。README.md 内部的字段格式见 [02-document-contract.md](02-document-contract.md)。用户文档的对应部分在 `docs/source/02-Writing-A-Blog/index.rst` 的 Folder Names 一节。
+> 管辖范围：目录怎么摆、目录怎么起名、每一层放多少东西。README.md 内部的字段格式见 [02-document-contract.md](02-document-contract.md)。为什么远端不保留这套结构见 [00-design.md](00-design.md) 第 4 节。
 
 ---
 
@@ -49,6 +49,8 @@ SubGroup 是一个博客系列，也是唯一提供合集页的一层。SubGroup
 
 - Group 和 subgroup 目录：只用小写字母、数字和 `-`，例如 `sample-group`。
 - Blog 目录：`<NN>-<slug>`，`<NN>` 是两位序号，决定博文在系列里的排列顺序（`## 文章目录` 按目录名排序生成）；`<slug>` 是 H1 的英文 slug，只用小写字母、数字和连字符。例如 `01-markdown-rendering-showcase`。
+
+上面是写作规范。代码（`scanner.py`）只强制更宽的一条：目录名只含 `A-Z`、`a-z`、`0-9` 和 `-`，blog 目录以数字开头；不合规的目录不会被扫描到。
 
 **目录名是 H1 标题的英文 slug**，改了 H1 就应该同步改目录名。
 

@@ -11,6 +11,7 @@ Every fixture is built under ``tmp_path`` in the three-level layout
 from cookiecutter_pywf_unlisted_blog_demo.repair import DocLevelEnum
 from cookiecutter_pywf_unlisted_blog_demo.repair import DuplicateBlogIdError
 from cookiecutter_pywf_unlisted_blog_demo.repair import FieldChange
+from cookiecutter_pywf_unlisted_blog_demo.repair import InvalidBlogIdError
 from cookiecutter_pywf_unlisted_blog_demo.repair import repair_blog_ids
 
 import pytest
@@ -149,15 +150,16 @@ class TestGenerateId:
         assert upd.level == DocLevelEnum.subgroup
         assert is_valid_blog_id(upd.blog_id.new)
 
-    def test_invalid_id_is_regenerated(self, tmp_path):
+    def test_invalid_id_is_refused(self, tmp_path):
+        """An INVALID id is a typo of a published one: never replaced."""
         blogs = _make_dir_blogs(tmp_path)
         _write(blogs, "g/sg/01-bad/README.md", _blog_text("blog_id: 0badid0000000000"))
 
-        report = repair_blog_ids(dir_blogs=blogs)
-        upd = report.to_update[0]
-        assert upd.blog_id.old == "0badid0000000000"
-        assert upd.blog_id.new != "0badid0000000000"
-        assert is_valid_blog_id(upd.blog_id.new)
+        with pytest.raises(InvalidBlogIdError) as exc_info:
+            repair_blog_ids(dir_blogs=blogs)
+        msg = str(exc_info.value)
+        assert "'0badid0000000000'" in msg
+        assert "01-bad" in msg
 
     def test_batch_uniqueness(self, tmp_path):
         blogs = _make_dir_blogs(tmp_path)
@@ -280,13 +282,16 @@ class TestDryRunVsRealRun:
         assert doc.metadata.blog_id.value == new_id
         assert doc.prop.toc.is_valid
 
-    def test_real_run_invalid_id_replaced(self, tmp_path):
+    def test_real_run_invalid_id_writes_nothing(self, tmp_path):
+        """One INVALID id stops the run: not even MISSING ids are filled."""
         blogs = _make_dir_blogs(tmp_path)
-        path = _write(blogs, "g/sg/01-bad/README.md", _blog_text("blog_id: bad"))
+        bad = _write(blogs, "g/sg/01-bad/README.md", _blog_text("blog_id: bad"))
+        missing = _write(blogs, "g/sg/02-new/README.md", _blog_text("blog_id:"))
+        before = {bad: bad.read_text("utf-8"), missing: missing.read_text("utf-8")}
 
-        report = repair_blog_ids(dir_blogs=blogs, real_run=True)
-        new_id = report.to_update[0].blog_id.new
-        assert path.read_text(encoding="utf-8") == _blog_text(f"blog_id: {new_id}")
+        with pytest.raises(InvalidBlogIdError):
+            repair_blog_ids(dir_blogs=blogs, real_run=True)
+        assert {p: p.read_text("utf-8") for p in before} == before
 
     def test_real_run_preserves_body(self, tmp_path):
         blogs = _make_dir_blogs(tmp_path)
@@ -356,7 +361,7 @@ class TestEdgeCases:
         blogs = _make_dir_blogs(tmp_path)
         _write(blogs, "g/sg/README.md", _subgroup_text("blog_id:"))
         _write(blogs, "g/sg/01-blog/README.md", _blog_text(f"blog_id: {VALID_ID_1}"))
-        _write(blogs, "g/sg/02-blog/README.md", _blog_text("blog_id: bad"))
+        _write(blogs, "g/sg/02-blog/README.md", _blog_text("blog_id:"))
 
         report = repair_blog_ids(dir_blogs=blogs)
         assert report.in_scope == 3

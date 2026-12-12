@@ -15,8 +15,8 @@ allowed-tools:
   - Bash(.venv/bin/ulblog check *)
   - Bash(.venv/bin/ulblog init *)
   - Bash(mise run ulblog-check-*)
-  - Bash(mise run ulblog-repair-blog-ids*)
-  - Bash(mise run ulblog-update-subgroup*)
+  - Bash(.venv/bin/ulblog repair-blog-ids*)
+  - Bash(mise exec -- .venv/bin/ulblog update-subgroup*)
 ---
 
 # 写系列里的一篇
@@ -94,7 +94,7 @@ mise run ulblog-check-mermaid blogs/<group>/<subgroup>/<NN>-<slug>
 索引页可以现在更新，也可以攒到统稿。用户同意后跑（只改本地文件，顺序不能反）：
 
 ```bash
-mise run ulblog-repair-blog-ids-real-run && mise run ulblog-update-subgroup-real-run
+.venv/bin/ulblog repair-blog-ids --real-run && mise exec -- .venv/bin/ulblog update-subgroup --real-run
 ```
 
 ## 不做的事

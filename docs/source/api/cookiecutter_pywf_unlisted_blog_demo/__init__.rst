@@ -12,11 +12,13 @@ sub packages and modules
 
     ai_reader <ai_reader>
     api <api>
+    build_manifest <build_manifest>
     builder <builder>
     config <config>
     constants <constants>
     defaults <defaults>
     emitter <emitter>
+    freshness <freshness>
     init <init>
     llms_txt <llms_txt>
     local_link <local_link>

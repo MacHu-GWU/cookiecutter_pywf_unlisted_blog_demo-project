@@ -4,8 +4,6 @@
 Pure helper functions: random ``blog_id`` generation, charset/length validation,
 and public URL building.
 
-For the design, see ``docs/source/04-Design``.
-
 **This module is deliberately simple**: pure computation only (no I/O, no parsing),
 no file reads or writes, no knowledge of document structure. Those belong in
 :mod:`.parser` / :mod:`.renderer` (document parse/render) and :mod:`.builder` (build
@@ -18,8 +16,12 @@ from __future__ import annotations
 import typing as T
 import secrets
 
+from pathlib import Path
+
 from .constants import BLOG_ID_CHARSET
 from .constants import BLOG_ID_LENGTH
+from .constants import COPYABLE_SOURCE_EXTS
+from .constants import PUBLIC_HTML_SUFFIX
 from .constants import RAW_MD_FILENAME
 
 
@@ -81,3 +83,36 @@ def build_blog_md_url(
     domain = domain.strip("/")
     prefix = prefix.strip("/")
     return f"https://{domain}/{prefix}/{blog_id}/{RAW_MD_FILENAME}"
+
+
+# Extensions copied along with the markdown source into the output
+# ``<blog_id>/`` directory. Case-insensitive; files are copied as is, with no
+# format conversion, compression, or renaming.
+# This set is :data:`ALLOWED_PUBLIC_FILE_EXTS` (used by :mod:`.publisher`) minus
+# ``.html``, so what the builder copies and what the publisher uploads never
+# drift apart (otherwise a ``.jpeg`` in a source directory would be copied by
+# build, blocked by publish, and end up a dead link).
+# ``.html`` goes by a file-name suffix convention instead of the extension; see
+# :func:`is_copyable_asset`.
+_COPYABLE_EXTS = COPYABLE_SOURCE_EXTS
+
+
+def is_copyable_asset(path: Path) -> bool:
+    """
+    Decide whether a file in a blog source directory is copied to the output
+    directory.
+
+    Two independent channels:
+
+    1. The extension is in :data:`_COPYABLE_EXTS` (images and ``.py``
+       attachments), case-insensitive.
+    2. A hand-written HTML side page whose file name ends with
+       :data:`PUBLIC_HTML_SUFFIX`.
+
+    Nothing else is copied. In particular, an ``.html`` without that suffix is
+    kept out — it is usually a local preview or a saved web page, not something
+    the author means to publish.
+    """
+    if path.suffix.lower() == ".html":
+        return path.name.lower().endswith(PUBLIC_HTML_SUFFIX)
+    return path.suffix.lower() in _COPYABLE_EXTS

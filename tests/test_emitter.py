@@ -209,6 +209,14 @@ class TestEmitRealFiles:
         assert emit_blog(parse_blog(text)) == text
 
 
+def test_emit_blog_draft_written_only_when_true():
+    base = '---\nblog_id: E3Wq8VmFdVcSgCCU\ndescription: "d"\n{}---\n\n# T\n\nB.\n'
+    assert "draft: true\n" in emit_blog(parse_blog(base.format("draft: true\n")))
+    assert "draft" not in emit_blog(parse_blog(base.format("draft: false\n")))
+    assert "draft" not in emit_blog(parse_blog(base.format("")))
+    assert 'draft: "maybe"\n' in emit_blog(parse_blog(base.format("draft: maybe\n")))
+
+
 if __name__ == "__main__":
     from cookiecutter_pywf_unlisted_blog_demo.tests import run_cov_test
 

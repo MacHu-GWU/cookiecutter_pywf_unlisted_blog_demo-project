@@ -251,6 +251,15 @@ def _build_date(raw: T.Any, name: str) -> DocField[date]:
     return DocField(status=FieldStatusEnum.VALID, raw=text, value=d)
 
 
+def _build_draft(raw: T.Any) -> DocField[bool]:
+    """Optional: absent is VALID ``False``; only a YAML boolean is accepted."""
+    if raw is None:
+        return DocField(status=FieldStatusEnum.VALID, value=False)
+    if isinstance(raw, bool):
+        return DocField(status=FieldStatusEnum.VALID, raw=str(raw).lower(), value=raw)
+    return _invalid(raw, f"draft must be true or false: {raw!r}")
+
+
 def _metadata_kwargs(raw: _RawParts, with_author: bool) -> dict[str, DocField]:
     """Build every metadata field from the front matter."""
     keys = [
@@ -261,6 +270,7 @@ def _metadata_kwargs(raw: _RawParts, with_author: bool) -> dict[str, DocField]:
     ]
     if with_author:
         keys.append(MetadataKeyEnum.author)
+        keys.append(MetadataKeyEnum.draft)
     if raw.frontmatter_error is not None:
         # A broken block makes every field unreadable; report it on each one.
         return {k.value: _invalid(None, raw.frontmatter_error) for k in keys}
@@ -282,6 +292,9 @@ def _metadata_kwargs(raw: _RawParts, with_author: bool) -> dict[str, DocField]:
     if with_author:
         kwargs[MetadataKeyEnum.author.value] = _build_nonempty_str(
             fm.get(MetadataKeyEnum.author.value), "author"
+        )
+        kwargs[MetadataKeyEnum.draft.value] = _build_draft(
+            fm.get(MetadataKeyEnum.draft.value)
         )
     return kwargs
 
@@ -340,7 +353,7 @@ def frontmatter_error(content: str) -> str | None:
     Why the front matter of ``content`` cannot be read, or ``None`` if it can
     (or if there is none).
 
-    Code that writes a README back (repair, update-subgroup, migrate) must skip
+    Code that writes a README back (repair, update-subgroup) must skip
     a file with an unreadable front matter: re-emitting it would drop what the
     author typed, because none of its fields could be parsed.
     """

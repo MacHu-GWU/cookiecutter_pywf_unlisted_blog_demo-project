@@ -63,8 +63,8 @@ allowed-tools:
   - Bash(.venv/bin/ulblog check *)
   - Bash(.venv/bin/ulblog init *)
   - Bash(mise run ulblog-check-*)
-  - Bash(mise run ulblog-repair-blog-ids*)
-  - Bash(mise run ulblog-update-subgroup*)
+  - Bash(.venv/bin/ulblog repair-blog-ids*)
+  - Bash(mise exec -- .venv/bin/ulblog update-subgroup*)
 ---
 
 # Subgroup 系列写作上下文：`blogs/<group>/<subgroup>`

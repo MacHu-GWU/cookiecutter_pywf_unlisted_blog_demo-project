@@ -14,8 +14,8 @@ allowed-tools:
   - Bash(.venv/bin/ulblog log *)
   - Bash(.venv/bin/ulblog check *)
   - Bash(mise run ulblog-check-*)
-  - Bash(mise run ulblog-repair-blog-ids*)
-  - Bash(mise run ulblog-update-subgroup*)
+  - Bash(.venv/bin/ulblog repair-blog-ids*)
+  - Bash(mise exec -- .venv/bin/ulblog update-subgroup*)
 ---
 
 # 统稿
@@ -105,7 +105,7 @@ done
 收尾按 [09-series-revision.md](../ulblog-blog-standard/references/09-series-revision.md) 第 5 节走。动过篇目、顺序或 H1 时，用户同意后跑（只改本地文件）：
 
 ```bash
-mise run ulblog-repair-blog-ids-real-run && mise run ulblog-update-subgroup-real-run
+.venv/bin/ulblog repair-blog-ids --real-run && mise exec -- .venv/bin/ulblog update-subgroup --real-run
 mise run ulblog-check-all
 ```
 
@@ -113,7 +113,7 @@ mise run ulblog-check-all
 
 **以及回写 `_plan.md`。** 术语表、这次定的读者水位、排序判据、没改完的待办，全部落进第四个 H2。
 
-合并或删除过博文的，提醒用户：bucket 里旧对象还在，要清理走 `/ulblog-cloud-maintain` 的 delete-orphans（real-run 由用户自己跑）。
+合并或删除过博文的，提醒用户：bucket 里旧对象还在，要清理走 `/ulblog-cloud-maintain` 的 delete-orphans（real-run 由用户自己跑）。想下线但保留源文件的博文，在 front matter 加 `draft: true`，不要删 `blog_id`。
 
 最后告诉用户两件事：**改了什么**，以及**接着写新篇目时要注意什么**。
 

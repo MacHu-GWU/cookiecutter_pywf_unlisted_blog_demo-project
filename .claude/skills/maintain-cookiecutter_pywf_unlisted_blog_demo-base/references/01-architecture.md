@@ -12,7 +12,8 @@ description: "The module dependency graph of cookiecutter_pywf_unlisted_blog_dem
 - Group and subgroup folder names match `[A-Za-z0-9-]+`; blog folder names must also start with a digit (`scanner.py`: `_VALID_FOLDER_NAME_RE`, `_VALID_BLOG_FOLDER_NAME_RE`).
 - **Group** (`models.GroupDoc`): H1 and body only. No front matter, no `blog_id`, never built.
 - **Subgroup** (`models.SubGroupDoc`): YAML front matter (`metadata`: `blog_id`, `description`, `created_at`, `updated_at`), H1, body, and `## 文章目录` (`constants.INDEX_PAGE_TOC_HEADING`) as the last section. Built and published.
-- **Blog** (`models.BlogDoc`): YAML front matter (`metadata`: `blog_id`, `description`, `author`, `created_at`, `updated_at`), H1, body. Built and published.
+- **Blog** (`models.BlogDoc`): YAML front matter (`metadata`: `blog_id`, `description`, `author`, `created_at`, `updated_at`, optional `draft`), H1, body. Built and published unless it is a draft.
+- **Draft** (`draft: true`, `models.BlogMetadata.draft` / `is_draft`): absent means VALID `False`, so it is never a `check` problem; the emitter writes the key only when it is `true`. A draft gets a `blog_id` from repair and is checked, but is not built (`BuildReport.drafts`), gets no local link line, and is left out of `update_subgroup.select_toc_blogs` (so of the 文章目录 and the subgroup AI reader prompt) and of `llms.txt`.
 - `constants.MetadataKeyEnum` is the key set and the emit order. Every structured field is in the front matter; the markdown after the H1 is only the author's body. The public link is always **derived**, never read back: `utils.build_blog_url` / `build_blog_md_url` compute it from `blog_id` + `Config` domain and prefix, at update-subgroup time (TOC entries) and build time (page header, AI reader prompts). The local link line (`local_link.py`) is a copy for people: `🔗 <url> <!-- local-link -->` (`constants.LOCAL_LINK_PREFIX` / `LOCAL_LINK_MARKER`) right below the H1 of the source README, one blank line on each side. It is in the body, not the front matter, because markdown previewers (QLMarkdown, VS Code) render front matter values as plain text, never as links. `sync_local_link` writes it with a text-level edit (`set_local_link`), and `build_all_blogs` calls it on every buildable page before rendering (dry run: listed in `BuildReport.link_updated`, nothing written). `build_one_blog` runs `strip_local_link` on the source before rendering `index.html` and writing `index.md`, so nothing published carries it (`index.md` is the source minus that line, not a byte copy). Being body text, it survives emitter write-backs (repair, update-subgroup) with no special handling; `parser._build_body` ignores it when deciding whether a body is empty (MISSING), but keeps the text.
 
 ---
@@ -34,23 +35,33 @@ cli ─┬─ api (re-exports only)
      ├─ init ──────────── emitter, models, utils
      ├─ repair ────────── emitter, parser, scanner, utils, logger, paths, models
      ├─ update_subgroup ─ emitter, parser, scanner, utils, logger, models
-     ├─ builder ───────── renderer, page, ai_reader, update_subgroup (select_toc_blogs),
-     │                    local_link, llms_txt, scanner, utils, logger, paths, constants, models
-     ├─ publisher ─────── logger, paths, constants   (boto3 client injected by cli)
+     ├─ builder ───────── renderer, page, ai_reader, update_subgroup (select_toc_blogs,
+     │                    build_toc_links), build_manifest, local_link, llms_txt, emitter,
+     │                    parser, scanner, utils, logger, paths, constants, models
+     ├─ publisher ─────── build_manifest, parser, logger, paths, constants
+     │                    (boto3 client injected by cli)
+     ├─ freshness ─────── parser, local_link, models   (runs git in a subprocess)
      ├─ config ────────── constants                  (Config.load() reads env vars)
      └─ defaults ──────── scanner, paths
-scanner ──── parser, models, paths
-parser ───── models, constants
-emitter ──── models, constants (+ templates/)
-ai_reader ── models, constants
-page ─────── constants
-utils ────── constants
+scanner ──────── parser, models, paths
+parser ───────── models, constants
+emitter ──────── models, constants (+ templates/)
+ai_reader ────── models, constants
+page ─────────── constants, models
+llms_txt ─────── scanner, constants
+build_manifest ─ utils (is_copyable_asset)
+local_link ───── constants, utils
+utils ────────── constants
 leaves: constants, models, paths, logger, renderer (markdown + pygments + static/)
 ```
 
-- `page.py` builds everything the builder adds around the author's markdown: `PageSpec` (picklable, built in the main process by `builder._make_spec`), `render_page_header_html` (the page info widget: info rows, the AI reader row, chip buttons), `render_share_text` (the H1 plus the same rows as markdown, the value of the `Copy share text` button) and `render_head_html` (`rel="alternate"` to `index.md`, `<meta name="description">`); the renderer splices them in after the H1.
+- `page.py` builds everything the builder adds around the author's markdown: `PageSpec` (picklable, built in the main process by `builder._make_spec`), `render_page_header_html` (the page info widget: info rows, the AI reader row, chip buttons), `render_share_text` (the H1 plus the same rows as markdown, the value of the `Copy share text` button) and `render_head_html` (`rel="alternate"` to `index.md`, `<meta name="description">`, Open Graph `og:title` / `og:description` / `og:type=article` / `og:url`, the page's own URL); the renderer splices them in after the H1. `PageSpec.toc` (subgroup only) is the 文章目录 the builder renders in place of the README's (`builder._render_toc`), from `update_subgroup.build_toc_links`, the same selection as the AI reader prompt; so a subgroup's `index.md` can differ from its README in that section, while a blog's `index.md` is still the README minus the local link line. The renderer adds the mermaid.js script only to a page that has a mermaid block.
 - `ai_reader.py` builds the chatbot deep links: `AI_READER_BASE_URL` + the prompt, encoded like JS `encodeURIComponent`. The prompt templates are in `constants.py`. A blog prompt names its own `index.md`; a subgroup prompt lists the `index.md` of the posts `update_subgroup.select_toc_blogs` picks, the same selection as the 文章目录.
 - `llms_txt.py` writes the local search index of the `ulblog-search` skill: `write_llms_txt` scans `blogs/` and writes `llms.txt` (one line per subgroup) and `llms-full.txt` (subgroups with their posts indented) into `default_dir_llms_txt(dir_blogs)`, i.e. `<project>/.claude/skills/ulblog-search/`. A line is `- <blog_id> <H1> | <description>` (`|`, because H1s often hold a colon); the URL template is written once in the header. A group has no `blog_id`, so it gets no line; the order is the scan order. Only changed files are written, so a second build reports nothing.
+
+- `build_manifest.py`: a real build writes `manifest_path(dir_built)` = `<dir_built>-manifest.json` (`tmp/blogs-manifest.json`), next to the output, never inside it, holding `domain`, `prefix`, `fingerprint_sources(dir_blogs)` (SHA-256 over path, size and mtime of every `README.md` and copyable asset; `_plan.md` is ignored; only `stat`, no reads) and the skipped and draft paths. `check_build_is_fresh` raises `StaleBuildError` on no manifest, another domain or prefix, or a changed fingerprint.
+- `freshness.py`: `collect_date_problems(metadata, today=None)` (an error in `check subgroups` / `check blogs`: `updated_at` before `created_at`, or a date in the future) and `find_stale_updated_at(dir_blogs)` (a warning in `check blogs`: a blog README whose body differs from git `HEAD` while `updated_at` does not; empty outside a git work tree).
+- `utils.is_copyable_asset` decides which source files are copied next to a page (and fingerprinted); it moved here from `builder.py` so `build_manifest.py` can use it without importing the builder.
 
 - `cli.py` is a python-fire class `Cli` with sub-groups `ListCli`, `CheckCli`, `InitCli`; `main()` is the console script `ulblog`. It parses arguments, builds the boto3 client (`_build_r2_s3_client`), and calls one function per command. Keep logic out of it: `cli.py` is excluded from coverage.
 - `config.py`: `Config` holds bucket, domain, prefix and the three R2 credentials; `Config.load(**overrides)` reads the env vars named in `constants.EnvVarNameEnum` (field names equal member names), and `require_link()` / `require_r2()` raise `ConfigError` naming the missing variables. `cli.py` maps `ConfigError` to an exit with a message.
@@ -63,10 +74,13 @@ leaves: constants, models, paths, logger, renderer (markdown + pygments + static
 
 | Step | Function | Writes |
 | :--- | :--- | :--- |
-| assign missing IDs | `repair.repair_blog_ids` | subgroup and blog `README.md` (only `blog_id`; needs no domain or prefix) |
+| assign missing IDs | `repair.repair_blog_ids` | subgroup and blog `README.md` (only MISSING `blog_id`; INVALID or duplicate raises before any write; needs no domain or prefix) |
 | regenerate 文章目录 | `update_subgroup.update_all_subgroups(domain, prefix)` | subgroup `README.md` |
-| build | `builder.build_all_blogs(domain, prefix)` | `tmp/blogs/<blog_id>/index.html`, `index.md`, assets (cleared first); the local link line of each README; `.claude/skills/ulblog-search/llms.txt` and `llms-full.txt` |
-| upload | `publisher.publish_all_blogs` | R2, put only |
-| clean up | `publisher.delete_r2_orphans` | R2, delete only |
+| check | `scanner.collect_doc_problems`, `freshness.*` (via `ulblog check`) | nothing |
+| build | `builder.build_all_blogs(domain, prefix)` | `tmp/blogs/<blog_id>/index.html`, `index.md`, assets (cleared first); the local link line of each README; `.claude/skills/ulblog-search/llms.txt` and `llms-full.txt`; `tmp/blogs-manifest.json` |
+| upload | `publisher.publish_all_blogs(..., dir_blogs=None)` | R2, put only; with `dir_blogs`, refuses a stale build |
+| clean up | `publisher.delete_r2_orphans(..., dir_blogs=None)` | R2, delete only; with `dir_blogs`, refuses a stale build, a build with skipped pages, or an orphan still named in a non-draft README |
+
+The CLI always passes `dir_blogs` (default `blogs/`) to publish and delete-orphans and exits 2 on a refusal. `ulblog-build-real-run` chains repair → update-subgroup → check-all → build.
 
 Every step takes `real_run=False` by default and returns a report dataclass that the CLI dumps as JSON. `builder.build_all_blogs` renders with a `ProcessPoolExecutor`; pass `workers=1` in tests and when debugging.
