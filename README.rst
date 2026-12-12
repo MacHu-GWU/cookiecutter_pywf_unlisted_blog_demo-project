@@ -57,7 +57,7 @@ Publish a set of markdown blogs as static pages to a public Cloudflare R2 bucket
 - Metadata lives in YAML front matter. Every page gets a generated header with copy-link buttons and a 📖🤖 AI 伴读 link that hands a ready-made prompt to Claude, ChatGPT or Gemini; a series page asks the chatbot to guide the reader through the whole series. The raw markdown is published next to each page as ``index.md`` for AI readers.
 - One ``ulblog`` CLI and a set of ``mise`` tasks cover the whole pipeline: assign IDs, regenerate tables of contents, build HTML, upload to R2, clean up orphans. Every command that changes something is a dry-run unless you ask for ``-real-run``.
 
-Start with ``mise run inst``, then ``mise run ulblog-build-real-run``, and open ``tmp/blogs/<blog_id>/index.html``.
+Start with ``mise run inst``, then ``mise run ulblog-build-real-run``, and open ``tmp/build/blogs/<blog_id>/index.html``.
 
 
 .. _install:

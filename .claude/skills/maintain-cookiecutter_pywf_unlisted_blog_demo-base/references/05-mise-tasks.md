@@ -24,7 +24,7 @@ description: "The ulblog- mise tasks: the dry-run and -real-run naming rule, whi
 | `ulblog-build-real-run`, and the CLI `repair-blog-ids --real-run`, `update-subgroup --real-run`, `build --real-run` | local files only | may run, after the user's yes when content files change |
 | `ulblog-deploy-real-run`, `ulblog-delete-orphans-real-run`, and the CLI `publish --real-run`, `delete-orphans --real-run` | the R2 bucket | never; print the command for the user |
 
-- `ulblog repair-blog-ids` needs no domain or prefix; `update-subgroup` and `build` read them from the `mise.toml` env, because links are computed from `blog_id`. `ulblog-build-real-run` changes files under `blogs/` (missing `blog_id`s, README 文章目录, the local link line of every buildable README), not only `tmp/blogs/`. It also rewrites `.claude/skills/ulblog-search/llms.txt` and `llms-full.txt` when they change, and writes `tmp/blogs-manifest.json`.
+- `ulblog repair-blog-ids` needs no domain or prefix; `update-subgroup` and `build` read them from the `mise.toml` env, because links are computed from `blog_id`. `ulblog-build-real-run` changes files under `blogs/` (missing `blog_id`s, README 文章目录, the local link line of every buildable README), not only `tmp/build/blogs/`. It also rewrites `.claude/skills/ulblog-search/llms.txt` and `llms-full.txt` when they change, and writes `tmp/build/blogs-manifest.json`.
 
 ---
 

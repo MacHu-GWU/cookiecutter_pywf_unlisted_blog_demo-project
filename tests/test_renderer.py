@@ -12,6 +12,7 @@ from cookiecutter_pywf_unlisted_blog_demo.renderer import REFERRER_META_CONTENT
 from cookiecutter_pywf_unlisted_blog_demo.renderer import ROBOTS_META_CONTENT
 from cookiecutter_pywf_unlisted_blog_demo.renderer import render_markdown_to_html
 from cookiecutter_pywf_unlisted_blog_demo.renderer import strip_frontmatter
+from cookiecutter_pywf_unlisted_blog_demo.constants import MERMAID_VENDOR_PATH
 
 import re
 from pathlib import Path
@@ -159,10 +160,12 @@ def test_render_lang_label_escaped():
 
 
 def test_mermaid_script_only_on_pages_with_a_diagram():
-    """mermaid.js comes from a CDN: a page without a diagram must not load it."""
-    assert "mermaid.esm.min.mjs" not in render_markdown_to_html("# T\n\nText.\n")
+    """mermaid.js is about 3.5 MB: a page without a diagram must not load it."""
+    assert MERMAID_VENDOR_PATH not in render_markdown_to_html("# T\n\nText.\n")
     html = render_markdown_to_html("# T\n\n```mermaid\ngraph TD\n  A --> B\n```\n")
-    assert "mermaid.esm.min.mjs" in html
+    # The shared vendored copy, relative to the page: no CDN, no domain.
+    assert f'<script src="../{MERMAID_VENDOR_PATH}"></script>' in html
+    assert "cdn.jsdelivr.net" not in html
 
 
 def test_render_mermaid_passthrough():
@@ -174,7 +177,7 @@ def test_render_mermaid_passthrough():
     assert "A --&gt; B" in html  # mermaid 源文本被 HTML 转义
     # 不能掉到 codehilite 那条路.
     assert "language-mermaid" not in html
-    assert "mermaid.esm.min.mjs" in html
+    assert MERMAID_VENDOR_PATH in html
 
 
 def test_render_table():
@@ -317,7 +320,7 @@ def test_render_sample_blog_writes_output_html():
     assert 'class="mermaid"' in html
     assert "graph TD" in html
     assert "language-mermaid" not in html
-    assert "mermaid.esm.min.mjs" in html
+    assert MERMAID_VENDOR_PATH in html
 
     # 内部 # 链接 (TOC 自动生成的 + markdown 里手写的)
     assert 'href="#一文本与基础结构"' in html

@@ -22,6 +22,8 @@ CLI 入口：`.venv/bin/ulblog`。日常操作优先用 `mise run ulblog-*` 任�
 | `ULBLOG_R2_ACCESS_KEY` | `hst get <key_path>`（home-secret-toml） | 模板里是 `PLACEHOLDER`, 由用户换成自己的 key path |
 | `ULBLOG_R2_SECRET_KEY` | 同上 | |
 | `ULBLOG_R2_ENDPOINT` | 同上 | `https://<account_id>.r2.cloudflarestorage.com` |
+| `ULBLOG_SEARCH_SLUG` | `mise.local.toml`（不进 git） | 可选。私人搜索页的 32 位 slug，用 `ulblog new-search-slug` 生成；不设就没有搜索页。不要打印它 |
+| `ULBLOG_GITHUB_REPO_URL` | `mise.toml` 或 `mise.local.toml` | 可选。搜索页里源文件路径链到 GitHub |
 
 这些变量只在 mise 环境里存在, 所以用 `mise run <task>` 或 `mise exec -- .venv/bin/ulblog ...`。`--bucket`、`--domain`、`--prefix` 可以按命令覆盖; 凭证没有命令行参数。缺值时命令会报出缺的变量名并退出。**永远不要 echo 或打印凭证的值**, 也不要读 `$HOME/home_secret.toml`。
 
@@ -97,7 +99,7 @@ mise run ulblog-build-real-run      # repair → update-subgroup → check-all �
 mise exec -- .venv/bin/ulblog build --real-run --workers=1 --verbose   # 只跑 build 一步，串行，调试用
 ```
 
-`ulblog-build-real-run` 是发布前的完整本地流水线，任何一步失败就停；它只改本地文件，agent 可以跑。build 这一步需要 domain / prefix（来自配置，`--domain`、`--prefix` 可覆盖），因为页面头部和 AI 伴读提示词里是绝对链接。real-run 会清空 `tmp/blogs/`，每个 `tmp/blogs/<blog_id>/` 里有：
+`ulblog-build-real-run` 是发布前的完整本地流水线，任何一步失败就停；它只改本地文件，agent 可以跑。build 这一步需要 domain / prefix（来自配置，`--domain`、`--prefix` 可覆盖），因为页面头部和 AI 伴读提示词里是绝对链接。real-run 会清空 `tmp/build/blogs/`，每个 `tmp/build/blogs/<blog_id>/` 里有：
 
 - `index.html`：渲染后的页面，H1 下面自动加了页面信息卡片（主题、作者、发布于、更新于、本文链接、`📖🤖 AI 伴读` 行，以及 `ID` / `Copy link` / `Copy raw link` / `Copy share text` / `raw ↗` 按钮）；`<head>` 里有 Open Graph 标签（`og:title`、`og:description`、`og:type`、`og:url`，`og:url` 是本页自己的地址）；有 mermaid 块的页面才加载 mermaid.js；
 - `index.md`：博文是源 README.md 去掉本地链接行后的拷贝；subgroup 的 `## 文章目录` 换成 build 时重新生成的目录，所以可能和 README 不同。会一起发布；
@@ -105,7 +107,7 @@ mise exec -- .venv/bin/ulblog build --real-run --workers=1 --verbose   # 只跑 
 
 只要 `blog_id` VALID 且不是草稿就会构建，其他字段不合法时页面上省略对应部分；字段合规由 `check` 管。`draft: true` 的博文不构建、不写本地链接行、不进文章目录和 `llms.txt`。
 
-real-run 还会在输出目录**旁边**（不在里面）写 `tmp/blogs-manifest.json`：domain、prefix、源文件指纹（每个 README.md 和可拷贝资源的路径 / 大小 / mtime，`_plan.md` 不算）、被跳过的页面和草稿。publish 和 delete-orphans 靠它判断构建是否过期。
+real-run 还会在输出目录**旁边**（不在里面）写 `tmp/build/blogs-manifest.json`：domain、prefix、源文件指纹（每个 README.md 和可拷贝资源的路径 / 大小 / mtime，`_plan.md` 不算）、被跳过的页面和草稿。publish 和 delete-orphans 靠它判断构建是否过期。
 
 build 还会把 `llms.txt`（每个系列一行）和 `llms-full.txt`（系列加下面的每篇）写进 `.claude/skills/ulblog-search/`，给 `/ulblog-search` 查资料用。每行是 `- <blog_id> <标题> | <description>`，地址模板只在文件开头写一次。这两个文件列出了全部文章，**只留在本地（已 git-ignore），永远不上 R2**，也不要手改。内容没变就不重写。
 
@@ -122,7 +124,7 @@ mise run ulblog-delete-orphans-real-run    # 删除孤儿（破坏性，用户�
 
 **deploy 和 delete-orphans 的 dry-run 也要读 bucket，所以同样需要三项凭证。**
 
-两者都先查构建清单，以下情况拒绝继续、退出码 2：没有清单、清单里的 domain / prefix 和当前配置不同、build 之后 `blogs/` 下的 README 或资源改过（过期构建）。delete-orphans 另外在这些情况下拒绝：`tmp/blogs/` 里一个 `index.html` 都没有；上次 build 跳过了页面（`blog_id` 不合法，它们在 R2 上的对象会被误当孤儿）；某个孤儿的 `blog_id` 仍出现在一个非草稿 README 的原文里。要下线一篇博文，给它加 `draft: true`，重新 build，再删孤儿。被拒绝时先跑 `mise run ulblog-build-real-run`。
+两者都先查构建清单，以下情况拒绝继续、退出码 2：没有清单、清单里的 domain / prefix 和当前配置不同、build 之后 `blogs/` 下的 README 或资源改过（过期构建）。delete-orphans 另外在这些情况下拒绝：`tmp/build/blogs/` 里一个 `index.html` 都没有；上次 build 跳过了页面（`blog_id` 不合法，它们在 R2 上的对象会被误当孤儿）；某个孤儿的 `blog_id` 仍出现在一个非草稿 README 的原文里。要下线一篇博文，给它加 `draft: true`，重新 build，再删孤儿。被拒绝时先跑 `mise run ulblog-build-real-run`。
 
 **凡是会写 R2 的 real-run（`ulblog-deploy-real-run`、`ulblog-delete-orphans-real-run`），agent 不自己跑**：跑 dry-run、给用户看报告、把 real-run 命令交给用户自己执行。流程见 `/ulblog-cloud-maintain`。
 
@@ -138,6 +140,7 @@ mise exec -- .venv/bin/ulblog publish --verbose=True --print-json=False
 .venv/bin/ulblog new-blog-id                        # 生成一个 16 位 blog_id
 .venv/bin/ulblog is-valid-blog-id KiD5drreWe3gqKtd  # 校验格式
 mise exec -- .venv/bin/ulblog build-blog-url KiD5drreWe3gqKtd    # 拼出公开 URL（需要 domain / prefix）
+.venv/bin/ulblog new-search-slug                    # 生成私人搜索页的 32 位 slug（结果只给用户，别写进 git）
 ```
 
 ## 常用 flag

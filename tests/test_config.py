@@ -14,6 +14,8 @@ _VALUES = {
     "r2_access_key": "test-access-key",
     "r2_secret_key": "test-secret-key",
     "r2_endpoint": "https://account.r2.cloudflarestorage.com",
+    "search_slug": "test-search-slug-value",
+    "github_repo_url": "https://github.com/owner/repo",
 }
 
 
@@ -96,6 +98,15 @@ def test_repr_hides_secrets(full_env):
     assert "test-access-key" not in text
     assert "test-secret-key" not in text
     assert "r2.cloudflarestorage.com" not in text
+    assert "test-search-slug-value" not in text
+
+
+def test_search_settings_are_optional(clean_env):
+    """R2 access needs neither the search slug nor the GitHub URL."""
+    config = Config(**{k: v for k, v in _VALUES.items() if k.startswith("r2_")})
+    config.require_r2()
+    assert config.search_slug == ""
+    assert config.github_repo_url == ""
 
 
 if __name__ == "__main__":

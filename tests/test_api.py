@@ -16,6 +16,9 @@ def test():
     _ = api.TOC_ENTRY_FORMAT
     _ = api.INDEX_HTML_FILENAME
     _ = api.RAW_MD_FILENAME
+    _ = api.VENDOR_DIRNAME
+    _ = api.MERMAID_VERSION
+    _ = api.MERMAID_VENDOR_PATH
     _ = api.AI_READER_BASE_URL
     _ = api.LOCAL_LINK_MARKER
     _ = api.MetadataKeyEnum
@@ -134,6 +137,20 @@ def test():
     _ = api.DeleteReport
     _ = api.BuildArtifactsMissingError
     _ = api.UnsafeDeleteError
+    _ = api.DEFAULT_PUBLISH_WORKERS
+    _ = api.hash_search_slug
+    _ = api.BuiltObject
+    _ = api.hash_file
+    _ = api.mask_search_slug
+    _ = api.SEARCH_SLUG_LENGTH
+    _ = api.SEARCH_KIND_BLOG
+    _ = api.SEARCH_KIND_SUBGROUP
+    _ = api.SearchEntry
+    _ = api.is_valid_search_slug
+    _ = api.markdown_to_search_text
+    _ = api.collect_search_entries
+    _ = api.render_search_page
+    _ = api.write_search_page
     _ = api.publish_all_blogs
     _ = api.delete_r2_orphans
 

@@ -21,7 +21,7 @@ allowed-tools: Read, Bash(mise run ulblog-build), Bash(mise run ulblog-build-rea
 1. 一键发布：本地构建（repair → update-subgroup → check → build），再上传到 R2
 2. 补 blog_id：为新博文和新 SubGroup 分配 ID
 3. 更新索引页：重算所有 SubGroup README 的文章目录
-4. 构建 HTML：完整本地流水线，渲染到 tmp/blogs/（每页 index.html + index.md + 资源文件）
+4. 构建 HTML：完整本地流水线，渲染到 tmp/build/blogs/（每页 index.html + index.md + 资源文件）
 5. 上传到 R2：把构建产物同步上传到 bucket
 6. 清理 R2 孤儿：删除 bucket 里有但本地没有的对象（破坏性）
 
@@ -60,7 +60,7 @@ mise run ulblog-deploy-real-run
 
 ### 本地 real-run：先 dry-run，再问，再跑
 
-repair、update-subgroup、build 的 real-run 只改本地文件（`blogs/` 下的 README 或 `tmp/blogs/`）：
+repair、update-subgroup、build 的 real-run 只改本地文件（`blogs/` 下的 README 或 `tmp/build/blogs/`）：
 
 1. 先跑 dry-run，把输出给用户看。
 2. 问用户：输出看起来对不对，要不要执行 real-run。
@@ -84,7 +84,7 @@ deploy 和 delete-orphans **连 dry-run 都要读 bucket**，所以需要 `ULBLO
 
 ### 构建过期时会被拒绝
 
-real-run build 在 `tmp/blogs/` 旁边写 `tmp/blogs-manifest.json`（domain、prefix、源文件指纹）。deploy 和 delete-orphans 先对照它，以下情况拒绝（退出码 2，报错以 🚨 开头）：没有清单、domain / prefix 和当前配置不同、build 之后 `blogs/` 下的 README 或资源改过。遇到就重跑 `mise run ulblog-build-real-run`，再重试 dry-run。改 `_plan.md` 不会让构建过期。
+real-run build 在 `tmp/build/blogs/` 旁边写 `tmp/build/blogs-manifest.json`（domain、prefix、源文件指纹）。deploy 和 delete-orphans 先对照它，以下情况拒绝（退出码 2，报错以 🚨 开头）：没有清单、domain / prefix 和当前配置不同、build 之后 `blogs/` 下的 README 或资源改过。遇到就重跑 `mise run ulblog-build-real-run`，再重试 dry-run。改 `_plan.md` 不会让构建过期。
 
 `repair-blog-ids` 遇到 INVALID 或重复的 `blog_id` 也以退出码 2 拒绝、不写文件。不要换新 id：INVALID 多半是已发布 id 的笔误，请用户把原值改回来。
 
@@ -96,7 +96,7 @@ real-run build 在 `tmp/blogs/` 旁边写 `tmp/blogs-manifest.json`（domain、p
 
 `delete-orphans` 会删除 bucket 里的对象，删掉的博文链接对所有持有它的读者失效。dry-run 之前：
 
-- 先跑 `mise run ulblog-build-real-run`（用户同意后），确保 `tmp/blogs/` 是最新的。过期构建、`tmp/blogs/` 里一个 `index.html` 都没有、上次 build 跳过了 `blog_id` 不合法的页面，命令都会拒绝继续。
+- 先跑 `mise run ulblog-build-real-run`（用户同意后），确保 `tmp/build/blogs/` 是最新的。过期构建、`tmp/build/blogs/` 里一个 `index.html` 都没有、上次 build 跳过了 `blog_id` 不合法的页面，命令都会拒绝继续。
 - 孤儿的 `blog_id` 还出现在某个非草稿 README 的原文里（front matter、本地链接行或文章目录）时，命令拒绝删除。要有意下线一篇博文，给它加 `draft: true`，重新 build，再跑 dry-run。
 - dry-run 报告里逐条确认列出的对象确实是要删的，再把 `mise run ulblog-delete-orphans-real-run` 交给用户。
 

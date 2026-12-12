@@ -26,9 +26,12 @@ class PathEnum:
     # Blogs
     # Blog sources: README.md at three levels (group / subgroup / blog) plus images.
     dir_blogs = dir_project_root / "blogs"
+    # Everything the build writes locally, in one folder that can be deleted at
+    # any time: the output and, next to it, the build manifest.
+    dir_tmp_build = dir_tmp / "build"
     # Build output, a local mirror of the R2 bucket prefix:
     # one ``<blog_id>/`` folder per page.
-    dir_tmp_blogs = dir_tmp / "blogs"
+    dir_tmp_blogs = dir_tmp_build / "blogs"
 
     # Source Code
     dir_package = _dir_here

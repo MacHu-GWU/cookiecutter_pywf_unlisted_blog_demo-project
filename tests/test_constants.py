@@ -7,6 +7,9 @@ from cookiecutter_pywf_unlisted_blog_demo.constants import COPYABLE_SOURCE_EXTS
 from cookiecutter_pywf_unlisted_blog_demo.constants import EnvVarNameEnum
 from cookiecutter_pywf_unlisted_blog_demo.constants import RAW_MD_FILENAME
 from cookiecutter_pywf_unlisted_blog_demo.constants import INDEX_HTML_FILENAME
+from cookiecutter_pywf_unlisted_blog_demo.constants import MERMAID_VENDOR_PATH
+from cookiecutter_pywf_unlisted_blog_demo.constants import MERMAID_VERSION
+from cookiecutter_pywf_unlisted_blog_demo.constants import VENDOR_DIRNAME
 from cookiecutter_pywf_unlisted_blog_demo.constants import AI_READER_BASE_URL
 from cookiecutter_pywf_unlisted_blog_demo.constants import (
     AI_READER_BLOG_PROMPT_TEMPLATE,
@@ -16,6 +19,10 @@ from cookiecutter_pywf_unlisted_blog_demo.constants import (
 )
 
 import math
+import tomllib
+
+from cookiecutter_pywf_unlisted_blog_demo.paths import path_enum
+from cookiecutter_pywf_unlisted_blog_demo.utils import is_valid_blog_id
 
 
 def test_blog_id_charset_drops_confusable_characters():
@@ -39,8 +46,11 @@ def test_copyable_exts_exclude_html():
 
 
 def test_env_var_names_share_one_prefix():
+    """``ULBLOG_`` is the template's fixed interface; R2 settings add ``R2_``."""
     for member in EnvVarNameEnum:
-        assert member.value.startswith("ULBLOG_R2_")
+        assert member.value.startswith("ULBLOG_")
+        if member.name.startswith("r2_"):
+            assert member.value.startswith("ULBLOG_R2_")
 
 
 def test_raw_md_filename():
@@ -67,6 +77,24 @@ def test_ai_reader_prompt_templates_have_placeholders():
     # Each formats with only its own placeholder.
     assert "U" in AI_READER_BLOG_PROMPT_TEMPLATE.format(md_url="U")
     assert "A" in AI_READER_SUBGROUP_PROMPT_TEMPLATE.format(articles="A")
+
+
+def test_mermaid_pins_agree():
+    """
+    The page loads the packaged mermaid.js under a versioned path, and
+    ``ulblog-check-mermaid`` validates diagrams with the npm mermaid pinned in
+    mise.toml: both must be the same version.
+    """
+    assert MERMAID_VENDOR_PATH == f"_vendor/mermaid@{MERMAID_VERSION}/mermaid.min.js"
+    assert not is_valid_blog_id(VENDOR_DIRNAME)
+    mise = tomllib.loads(
+        (path_enum.dir_project_root / "mise.toml").read_text(encoding="utf-8")
+    )
+    assert mise["tools"]["npm:mermaid"] == MERMAID_VERSION
+    js = (path_enum.dir_package / "static" / "mermaid.min.js").read_bytes()
+    # The bundle itself is the pinned version (a classic script, not ESM).
+    assert f'"{MERMAID_VERSION}"'.encode() in js
+    assert b'globalThis["mermaid"]' in js
 
 
 if __name__ == "__main__":

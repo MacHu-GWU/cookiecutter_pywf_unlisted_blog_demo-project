@@ -1,5 +1,5 @@
 ---
-description: "How publisher.py syncs tmp/blogs/ to Cloudflare R2 with boto3: the MD5 and ETag comparison, single-part uploads, the extension allowlist and the index.md exception, the build manifest guards, the delete-orphans guards, credentials, and how the moto tests mock R2. Read before changing publish or delete-orphans, or when a publisher test fails."
+description: "How publisher.py syncs tmp/build/blogs/ to Cloudflare R2 with boto3: the MD5 and ETag comparison, single-part uploads, the extension allowlist and the index.md exception, the build manifest guards, the delete-orphans guards, credentials, and how the moto tests mock R2. Read before changing publish or delete-orphans, or when a publisher test fails."
 ---
 
 # Publisher and R2

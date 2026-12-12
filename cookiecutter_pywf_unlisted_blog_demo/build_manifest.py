@@ -5,7 +5,7 @@ The build manifest: what the last real build was made from, so ``publish``
 and ``delete-orphans`` can refuse to act on a stale or incomplete build.
 
 A real build writes ``<dir_built>-manifest.json`` next to the output folder
-(``tmp/blogs-manifest.json`` by default), never inside it, so the output root
+(``tmp/build/blogs-manifest.json`` by default), never inside it, so the output root
 still holds only ``<blog_id>/`` folders and nothing new can be uploaded. It
 records:
 
@@ -15,7 +15,14 @@ records:
   ``stat`` is called, no file is read, so the check costs milliseconds even
   for a large tree. Editing ``_plan.md`` or other local-only files does not
   make the build stale;
-- the pages the build skipped (no VALID ``blog_id``) and the draft posts.
+- the pages the build skipped (no VALID ``blog_id``) and the draft posts;
+- every file the build wrote under the output folder, with its source README,
+  ``blog_id``, MD5 and size (:class:`BuiltObject`). The build workers hash
+  each file as they write it, so ``publish`` compares against R2 without
+  reading the output again;
+- a SHA-256 of the search page slug (``""`` without a search page), so a
+  slug rotated in the config but not rebuilt is caught. The slug itself is
+  not stored.
 
 **Why mtime and not a content hash:** it is the cheapest signal that is never
 wrong in the dangerous direction. A file whose content changed always has a new
@@ -43,6 +50,25 @@ class StaleBuildError(RuntimeError):
 
 
 @dataclasses.dataclass(frozen=True)
+class BuiltObject:
+    """One file the build wrote under the output folder."""
+
+    # fmt: off
+    key: str  #: Path relative to the output folder (the R2 key minus the prefix), POSIX.
+    source: str  #: Source README relative to the repo root, ``""`` for vendor files and the search page.
+    blog_id: str  #: The page's ``blog_id``, ``""`` for vendor files and the search page.
+    md5: str  #: MD5 hex of the bytes written; R2 returns it as the ETag.
+    size: int  #: Size in bytes.
+    # fmt: on
+
+
+def hash_file(path: Path) -> tuple[str, int]:
+    """``(md5 hex, size)`` of one file."""
+    data = path.read_bytes()
+    return hashlib.md5(data).hexdigest(), len(data)
+
+
+@dataclasses.dataclass(frozen=True)
 class BuildManifest:
     """What one real build was made from."""
 
@@ -52,7 +78,16 @@ class BuildManifest:
     fingerprint: str  #: :func:`fingerprint_sources` of the source tree.
     skipped: list[str] = dataclasses.field(default_factory=list)  #: Source paths skipped for a bad ``blog_id``.
     drafts: list[str] = dataclasses.field(default_factory=list)  #: Source paths of the draft posts.
+    search_slug_sha256: str = ""  #: :func:`hash_search_slug` of the search page slug.
+    objects: list[BuiltObject] = dataclasses.field(default_factory=list)  #: Every file written, sorted by source then key.
     # fmt: on
+
+
+def hash_search_slug(search_slug: str) -> str:
+    """SHA-256 hex of the slug, or ``""`` for no search page."""
+    if not search_slug:
+        return ""
+    return hashlib.sha256(search_slug.encode("utf-8")).hexdigest()
 
 
 def manifest_path(dir_built: Path) -> Path:
@@ -84,6 +119,8 @@ def write_build_manifest(
     prefix: str,
     skipped: list[str] | None = None,
     drafts: list[str] | None = None,
+    search_slug: str = "",
+    objects: list[BuiltObject] | None = None,
 ) -> Path:
     """Write the manifest of a build that just finished; returns its path."""
     manifest = BuildManifest(
@@ -92,6 +129,8 @@ def write_build_manifest(
         fingerprint=fingerprint_sources(dir_blogs),
         skipped=list(skipped or []),
         drafts=list(drafts or []),
+        search_slug_sha256=hash_search_slug(search_slug),
+        objects=list(objects or []),
     )
     path = manifest_path(dir_built)
     path.write_text(
@@ -106,7 +145,9 @@ def read_build_manifest(dir_built: Path) -> BuildManifest | None:
     path = manifest_path(dir_built)
     if not path.is_file():
         return None
-    return BuildManifest(**json.loads(path.read_text(encoding="utf-8")))
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["objects"] = [BuiltObject(**o) for o in data.get("objects", [])]
+    return BuildManifest(**data)
 
 
 def check_build_is_fresh(
@@ -114,12 +155,16 @@ def check_build_is_fresh(
     dir_blogs: Path,
     domain: str,
     prefix: str,
+    search_slug: str = "",
 ) -> BuildManifest:
     """
     Make sure ``dir_built`` was built from the current sources and config.
 
-    :raises StaleBuildError: no manifest, another domain or prefix, or a source
-        file added, removed or changed since the build.
+    :param search_slug: the search page slug in the config, ``""`` for none.
+
+    :raises StaleBuildError: no manifest, another domain or prefix, another
+        search page slug, or a source file added, removed or changed since the
+        build.
     """
     manifest = read_build_manifest(dir_built)
     hint = "Run `mise run ulblog-build-real-run`, then retry."
@@ -132,6 +177,11 @@ def check_build_is_fresh(
         raise StaleBuildError(
             f"🚨 The build used domain={manifest.domain!r} prefix={manifest.prefix!r}, "
             f"the config now says domain={domain!r} prefix={prefix!r}. {hint}"
+        )
+    if manifest.search_slug_sha256 != hash_search_slug(search_slug):
+        raise StaleBuildError(
+            f"🚨 The search page slug (ULBLOG_SEARCH_SLUG) differs from the one "
+            f"the last build used. {hint}"
         )
     if manifest.fingerprint != fingerprint_sources(dir_blogs):
         raise StaleBuildError(

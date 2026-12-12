@@ -29,7 +29,7 @@ blogs/<group>/<subgroup>/<NN>-<slug>/
 ![Architecture](architecture.svg)
 ```
 
-构建时文件被复制到 `tmp/blogs/<blog_id>/`，发布后的 URL 是 `https://ubdemo-blogs.example.com/ubdemo-prefix/blogs/<blog_id>/architecture.svg`。本地和线上目录结构一致，所以相对引用两边都能走通。
+构建时文件被复制到 `tmp/build/blogs/<blog_id>/`，发布后的 URL 是 `https://ubdemo-blogs.example.com/ubdemo-prefix/blogs/<blog_id>/architecture.svg`。本地和线上目录结构一致，所以相对引用两边都能走通。
 
 ---
 

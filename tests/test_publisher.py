@@ -21,6 +21,7 @@ from cookiecutter_pywf_unlisted_blog_demo.publisher import publish_all_blogs
 
 import pytest
 
+import base64
 import hashlib
 import re
 import shutil
@@ -29,15 +30,20 @@ from pathlib import Path
 from cookiecutter_pywf_unlisted_blog_demo.build_manifest import StaleBuildError
 from cookiecutter_pywf_unlisted_blog_demo.builder import build_all_blogs
 from cookiecutter_pywf_unlisted_blog_demo.constants import LOCAL_LINK_MARKER
+from cookiecutter_pywf_unlisted_blog_demo.constants import MERMAID_VENDOR_PATH
+from cookiecutter_pywf_unlisted_blog_demo.constants import VENDOR_DIRNAME
 from cookiecutter_pywf_unlisted_blog_demo.paths import path_enum
+from cookiecutter_pywf_unlisted_blog_demo.search_page import SEARCH_SLUG_LENGTH
 from cookiecutter_pywf_unlisted_blog_demo.tests.mock_aws import BaseMockAwsTest
 from cookiecutter_pywf_unlisted_blog_demo.update_subgroup import update_all_subgroups
 from cookiecutter_pywf_unlisted_blog_demo.utils import is_valid_blog_id
+from cookiecutter_pywf_unlisted_blog_demo.utils import new_blog_id
 
 
 BUCKET = "ubdemo-seed-bucket"
 PREFIX = "public-blogs"
 DOMAIN = "ubdemo-blogs.example.com"
+_PACKAGED_MERMAID_JS = path_enum.dir_package / "static" / "mermaid.min.js"
 BLOG_ID_A = "xY8kP2mNqR4tWvZ7"
 BLOG_ID_B = "9aQ3rB7nT2vXkLpM"
 
@@ -116,6 +122,72 @@ class TestPublish(BaseMockAwsTest):
             Bucket=BUCKET, Key=f"{PREFIX}/{BLOG_ID_A}/screenshot-1.webp"
         )
         assert img["ContentType"] == "image/webp"
+
+    def test_threaded_and_serial_runs_give_the_same_report(self, tmp_path):
+        """Hashing / uploading in threads changes no result and no order."""
+        dir_built = _make_built_dir(tmp_path)
+        kwargs = dict(
+            s3_client=self.s3_client,
+            bucket=BUCKET,
+            prefix=PREFIX,
+            domain=DOMAIN,
+            dir_built=dir_built,
+        )
+        serial = publish_all_blogs(**kwargs, workers=1)
+        threaded = publish_all_blogs(**kwargs, workers=8)
+        assert serial == threaded
+        keys = [u.s3_key for u in threaded.uploaded]
+        assert keys == sorted(keys)
+
+        publish_all_blogs(**kwargs, real_run=True, workers=8)
+        assert len(self._list_keys()) == 4
+        again = publish_all_blogs(**kwargs, real_run=True, workers=8)
+        assert again.uploaded == []
+        assert [s.s3_key for s in again.skipped] == keys
+
+    def test_upload_sends_the_md5_from_the_hashing_stage(self, tmp_path, monkeypatch):
+        """
+        Each PutObject carries, as ``ContentMD5``, the digest computed in the
+        hashing stage, not one of the bytes read at upload time: if a file
+        changes in between, R2 refuses the body (moto does not check it, so
+        the test checks what is sent).
+        """
+        from cookiecutter_pywf_unlisted_blog_demo import publisher
+
+        dir_built = _make_built_dir(tmp_path)
+        original = publisher._hash_local_file
+        hashed: dict[str, str] = {}
+
+        def hash_then_change(path):
+            local = original(path)
+            hashed[path.name + path.parent.name] = base64.b64encode(
+                local.md5_digest
+            ).decode("ascii")
+            path.write_bytes(path.read_bytes() + b"changed")
+            return local
+
+        sent: list[tuple[str, str]] = []
+        original_put = self.s3_client.put_object
+
+        def recording_put(**kwargs):
+            sent.append((kwargs["Key"], kwargs["ContentMD5"]))
+            return original_put(**kwargs)
+
+        monkeypatch.setattr(publisher, "_hash_local_file", hash_then_change)
+        monkeypatch.setattr(self.s3_client, "put_object", recording_put)
+        publish_all_blogs(
+            s3_client=self.s3_client,
+            bucket=BUCKET,
+            prefix=PREFIX,
+            domain=DOMAIN,
+            dir_built=dir_built,
+            real_run=True,
+            workers=4,
+        )
+        assert len(sent) == 4
+        for key, content_md5 in sent:
+            blog_id, name = key.split("/")[-2:]
+            assert content_md5 == hashed[name + blog_id]
 
     def test_publish_default_is_dry_run(self, tmp_path):
         """Without real_run it is a dry-run: nothing is written remotely."""
@@ -310,7 +382,7 @@ class TestPublish(BaseMockAwsTest):
             assert not u.s3_key.startswith("/")
 
     def test_publish_skips_dotfile_at_root_of_dir_built(self, tmp_path):
-        """Root-level clutter such as ``tmp/blogs/.DS_Store`` is never uploaded."""
+        """Root-level clutter such as ``tmp/build/blogs/.DS_Store`` is never uploaded."""
         dir_built = _make_built_dir(tmp_path)
         (dir_built / ".DS_Store").write_bytes(b"\x00")
         (dir_built / "stray.html").write_text("oops", encoding="utf-8")
@@ -331,7 +403,7 @@ class TestPublish(BaseMockAwsTest):
         assert len(report.uploaded) == 4
 
     def test_publish_skips_dotfile_inside_blog_dir(self, tmp_path):
-        """``tmp/blogs/<id>/.DS_Store`` is not uploaded either (the extension allowlist catches it)."""
+        """``tmp/build/blogs/<id>/.DS_Store`` is not uploaded either (the extension allowlist catches it)."""
         dir_built = _make_built_dir(tmp_path)
         (dir_built / BLOG_ID_A / ".DS_Store").write_bytes(b"\x00")
 
@@ -706,13 +778,16 @@ class TestDeleteOrphans(BaseMockAwsTest):
 
 class TestPublishedKeysAreUnguessable(BaseMockAwsTest):
     """
-    Core invariant: every key on R2 is ``<prefix>/<blog_id>/<file name>``.
+    Core invariant: every key on R2 is ``<prefix>/<blog_id>/<file name>``,
+    plus the one shared vendor file ``<prefix>/_vendor/mermaid@<v>/mermaid.min.js``.
 
     Builds a copy of the repo's own sample content (``blogs/``), with a
     ``_plan.md`` planning note next to every README, and publishes it to the
     moto bucket. No key may hold anything enumerable (a sequence number, a
     title slug, a group / subgroup name), nothing may hang directly under the
-    prefix, and the only ``.md`` objects are the ``index.md`` raw copies.
+    prefix, and the only ``.md`` objects are the ``index.md`` raw copies. The
+    vendor file is byte-identical to the packaged mermaid.js, so it carries
+    nothing about any post.
     """
 
     use_mock = True
@@ -754,6 +829,19 @@ class TestPublishedKeysAreUnguessable(BaseMockAwsTest):
         assert keys
 
         source_names = {p.name for p in dir_blogs.rglob("*") if p.is_dir()}
+
+        # The sample content has a diagram, so the vendor file goes up too.
+        vendor_key = f"{self.prefix}/{MERMAID_VENDOR_PATH}"
+        assert vendor_key in keys
+        obj = self.s3_client.get_object(Bucket=self.bucket, Key=vendor_key)
+        assert obj["ContentType"] == "application/javascript; charset=utf-8"
+        assert obj["CacheControl"] == "public, max-age=31536000, immutable"
+        assert obj["Body"].read() == _PACKAGED_MERMAID_JS.read_bytes()
+        # Pages keep the default caching: they change on every rebuild.
+        some_page = next(k for k in keys if k.endswith("/index.html"))
+        page_obj = self.s3_client.get_object(Bucket=self.bucket, Key=some_page)
+        assert "CacheControl" not in page_obj
+        keys = [k for k in keys if k != vendor_key]
 
         key_re = re.compile(rf"^{re.escape(self.prefix)}/([^/]+)/([^/]+)$")
         by_id: dict[str, set[str]] = {}
@@ -864,6 +952,123 @@ class TestBuildGuards(BaseMockAwsTest):
         report = delete_r2_orphans(**common, real_run=True)
         assert report.deleted
         assert all("/" in k for k in report.deleted)
+
+    def test_rotating_the_search_slug_retires_the_old_page(self, tmp_path):
+        prefix = "guard-search"
+        old, new = (new_blog_id(length=SEARCH_SLUG_LENGTH) for _ in range(2))
+        dir_blogs, dir_built, kwargs, common = self._site(tmp_path, prefix)
+        build_all_blogs(
+            **kwargs, dir_built=dir_built, real_run=True, workers=1, search_slug=old
+        )
+        report = publish_all_blogs(**common, real_run=True, search_slug=old)
+        assert f"{prefix}/{old}/index.html" in [u.s3_key for u in report.uploaded]
+        # The config gets a new slug: the old build is stale until rebuilt.
+        with pytest.raises(StaleBuildError, match="search page slug"):
+            publish_all_blogs(**common, search_slug=new)
+        with pytest.raises(StaleBuildError, match="search page slug"):
+            delete_r2_orphans(**common, search_slug=new)
+        build_all_blogs(
+            **kwargs, dir_built=dir_built, real_run=True, workers=1, search_slug=new
+        )
+        publish_all_blogs(**common, real_run=True, search_slug=new)
+        report = delete_r2_orphans(**common, real_run=True, search_slug=new)
+        assert report.deleted == [f"{prefix}/{old}/index.html"]
+
+    def test_publish_uses_the_md5s_the_build_recorded(self, tmp_path, monkeypatch):
+        """With a manifest, publish hashes nothing; the output must match it."""
+        from cookiecutter_pywf_unlisted_blog_demo import publisher
+
+        _, dir_built, _, common = self._site(tmp_path, "manifest-md5")
+
+        def no_hashing(path):
+            raise AssertionError(f"hashed {path}")
+
+        monkeypatch.setattr(publisher, "_hash_local_file", no_hashing)
+        report = publish_all_blogs(**common, real_run=True)
+        assert report.uploaded
+        for u in report.uploaded:
+            obj = self.s3_client.head_object(Bucket=self.bucket, Key=u.s3_key)
+            assert (
+                obj["ETag"].strip('"')
+                == hashlib.md5(u.local_path.read_bytes()).hexdigest()
+            )
+
+        page_dir = next(
+            p for p in dir_built.iterdir() if p.is_dir() and p.name != VENDOR_DIRNAME
+        )
+        extra = page_dir / "added-after-build.png"
+        extra.write_bytes(b"png")
+        with pytest.raises(StaleBuildError, match="not in the manifest: 1, missing: 0"):
+            publish_all_blogs(**common)
+        extra.unlink()
+        (page_dir / "index.md").unlink()
+        with pytest.raises(StaleBuildError, match="not in the manifest: 0, missing: 1"):
+            publish_all_blogs(**common)
+
+    def test_progress_log_then_sorted_summary_with_slug_masked(self, tmp_path):
+        import logging
+
+        from cookiecutter_pywf_unlisted_blog_demo import publisher
+
+        prefix = "summary-log"
+        slug = new_blog_id(length=SEARCH_SLUG_LENGTH)
+        _, dir_built, kwargs, common = self._site(tmp_path, prefix)
+        build_all_blogs(
+            **kwargs, dir_built=dir_built, real_run=True, workers=1, search_slug=slug
+        )
+        lines: list[str] = []
+
+        class Collect(logging.Handler):
+            def emit(self, record):
+                lines.append(record.getMessage())
+
+        handler = Collect()
+        publisher.logger._logger.addHandler(handler)
+        try:
+            publish_all_blogs(
+                **common, real_run=True, verbose=True, workers=4, search_slug=slug
+            )
+        finally:
+            publisher.logger._logger.removeHandler(handler)
+        text = "\n".join(lines)
+        assert slug not in text
+        progress = [x for x in lines if x.startswith("  ⬆️  [")]
+        summary = lines[next(i for i, x in enumerate(lines) if "📋 Summary" in x) :]
+        assert progress and len(progress) == int(
+            progress[0].split("/")[1].split("]")[0]
+        )
+        assert "=====" in summary[0]
+        heads = [x for x in summary if "  →  " in x]
+        assert heads == sorted(heads)
+        assert heads[0].startswith("blogs/")
+        assert "<search-page>/" in summary
+        assert summary[-1].startswith("🎉 done: 🟢 create=")
+
+    def test_mask_search_slug(self):
+        from cookiecutter_pywf_unlisted_blog_demo.publisher import mask_search_slug
+
+        assert (
+            mask_search_slug("p/abc/index.html", "abc") == "p/<search-page>/index.html"
+        )
+        assert mask_search_slug("p/abc/index.html", "") == "p/abc/index.html"
+
+    def test_vendor_folder_is_shared_and_never_an_orphan(self, tmp_path):
+        prefix = "guard-vendor"
+        _, dir_built, _, common = self._site(tmp_path, prefix)
+        # Only the exact vendor path goes up; a stray file there stays local.
+        (dir_built / VENDOR_DIRNAME / "stray.js").write_text("x", encoding="utf-8")
+        report = publish_all_blogs(**common, real_run=True)
+        vendor_keys = [
+            u.s3_key for u in report.uploaded if f"/{VENDOR_DIRNAME}/" in u.s3_key
+        ]
+        assert vendor_keys == [f"{prefix}/{MERMAID_VENDOR_PATH}"]
+        # An older mermaid on R2 (pages built before an upgrade) stays.
+        old_key = f"{prefix}/{VENDOR_DIRNAME}/mermaid@11.0.0/mermaid.min.js"
+        self.s3_client.put_object(Bucket=self.bucket, Key=old_key, Body=b"old")
+        report = delete_r2_orphans(**common, real_run=True)
+        assert report.orphans == []
+        keys = self.s3_client.list_objects_v2(Bucket=self.bucket, Prefix=prefix)
+        assert old_key in [o["Key"] for o in keys["Contents"]]
 
 
 if __name__ == "__main__":

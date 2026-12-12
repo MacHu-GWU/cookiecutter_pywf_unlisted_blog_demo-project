@@ -17,8 +17,10 @@ Design notes:
   Pygments, line numbers (``linenos=table``), and a header bar above the block
   with the language name and a Copy button.
 - ``` ```mermaid ``` blocks keep their source text, wrapped in
-  ``<pre class="mermaid">``, and are rendered in the browser by mermaid.js
-  (loaded from a CDN).
+  ``<pre class="mermaid">``, and are rendered in the browser by mermaid.js.
+  Only a page with a diagram loads it, from the shared
+  ``../_vendor/mermaid@<version>/mermaid.min.js`` that the build writes next
+  to the page folders (no third-party CDN).
 
 External dependencies: ``markdown`` + ``pygments``.
 """
@@ -38,6 +40,8 @@ from pygments.formatters import HtmlFormatter
 from pygments.lexers import TextLexer
 from pygments.lexers import get_lexer_by_name
 from pygments.util import ClassNotFound
+
+from .constants import MERMAID_VENDOR_PATH
 
 
 _FRONTMATTER_RE = re.compile(r"\A---\s*\n.*?\n---\s*\n?", re.DOTALL)
@@ -59,18 +63,22 @@ _CODE_BLOCK_RE = re.compile(
 _H1_RE = re.compile(r"^#\s+(.+?)\s*$", re.MULTILINE)
 _H1_LINE_RE = re.compile(r"^#\s+\S")
 
-# Pinned to a major version: patch and minor releases follow automatically,
-# but a new major never slips in silently.
+# mermaid.js is vendored, pinned to an exact version
+# (:data:`~.constants.MERMAID_VERSION`), and loaded through a path relative to
+# the page, so a domain change needs no rebuild of the script reference.
 #
-# **Why 11, not 10:** the mermaid-styles skill that authors use for diagrams
-# treats the v11.3 ``@{ shape: ... }`` node syntax as the primary form (older
-# forms like ``([...])`` are only the fallback below v11.3). A renderer stuck
-# on 10 would fail with a Syntax error on diagrams written to the standard.
+# **Why 11:** the mermaid-styles skill that authors use for diagrams treats the
+# v11.3 ``@{ shape: ... }`` node syntax as the primary form (older forms like
+# ``([...])`` are only the fallback below v11.3). A renderer stuck on 10 would
+# fail with a Syntax error on diagrams written to the standard.
 #
-# Before moving to a new major, run a full regression: extract every
-# ```mermaid block under ``blogs/``, ``parse`` and ``render`` each one in the
-# target version, and confirm no existing diagram breaks.
-_MERMAID_CDN = "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs"
+# To upgrade: replace ``static/mermaid.min.js`` (the ``dist/mermaid.min.js`` of
+# the npm package) and ``static/mermaid.LICENSE``, bump ``MERMAID_VERSION``
+# and the ``npm:mermaid`` pin in ``mise.toml`` (a test checks they agree),
+# then run a full regression (``mise run ulblog-check-mermaid``): extract every ```mermaid block under ``blogs/``,
+# ``parse`` and ``render`` each one in the target version, and confirm no
+# existing diagram breaks.
+_MERMAID_SRC = f"../{MERMAID_VENDOR_PATH}"
 
 _DEFAULT_TITLE = "Ubdemo Blog"
 
@@ -79,9 +87,9 @@ _DEFAULT_TITLE = "Ubdemo Blog"
 #: crawlers must not follow the links on them.
 ROBOTS_META_CONTENT = "noindex,nofollow"
 
-#: The referrer policy in every page's ``<head>``. Pages load mermaid.js from a
-#: CDN and readers click external links in the text; ``no-referrer`` keeps the
-#: page URL (which contains the blog_id) out of third-party logs via the
+#: The referrer policy in every page's ``<head>``. Readers click external
+#: links in the text (and the AI reader link); ``no-referrer`` keeps the page
+#: URL (which contains the blog_id) out of third-party logs via the
 #: ``Referer`` header.
 REFERRER_META_CONTENT = "no-referrer"
 
@@ -247,15 +255,12 @@ def render_markdown_to_html(
         m = _H1_RE.search(body_md)
         title = m.group(1).strip() if m else _DEFAULT_TITLE
 
-    # mermaid.js is fetched from a third-party CDN: only pages that draw a
-    # diagram pay for it (and tell the CDN about the reader).
+    # mermaid.js is about 3.5 MB: only pages that draw a diagram load it.
     mermaid_script = ""
     if '<pre class="mermaid">' in body_html:
         mermaid_script = (
-            '<script type="module">\n'
-            f"import mermaid from '{_MERMAID_CDN}';\n"
-            "mermaid.initialize({ startOnLoad: true });\n"
-            "</script>\n"
+            f'<script src="{_MERMAID_SRC}"></script>\n'
+            "<script>mermaid.initialize({ startOnLoad: true });</script>\n"
         )
 
     pygments_css = HtmlFormatter(style="default").get_style_defs(".codehilite")

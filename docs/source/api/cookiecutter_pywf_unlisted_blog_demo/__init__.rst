@@ -30,6 +30,7 @@ sub packages and modules
     renderer <renderer>
     repair <repair>
     scanner <scanner>
+    search_page <search_page>
     update_subgroup <update_subgroup>
     utils <utils>
     

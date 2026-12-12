@@ -24,10 +24,14 @@ import shutil
 from pathlib import Path
 from urllib.parse import unquote
 
+from cookiecutter_pywf_unlisted_blog_demo.build_manifest import hash_file
+from cookiecutter_pywf_unlisted_blog_demo.build_manifest import hash_search_slug
 from cookiecutter_pywf_unlisted_blog_demo.build_manifest import manifest_path
 from cookiecutter_pywf_unlisted_blog_demo.build_manifest import read_build_manifest
 from cookiecutter_pywf_unlisted_blog_demo.constants import AI_READER_BASE_URL
 from cookiecutter_pywf_unlisted_blog_demo.constants import LOCAL_LINK_MARKER
+from cookiecutter_pywf_unlisted_blog_demo.constants import MERMAID_VENDOR_PATH
+from cookiecutter_pywf_unlisted_blog_demo.constants import VENDOR_DIRNAME
 from cookiecutter_pywf_unlisted_blog_demo.init import init_blog
 from cookiecutter_pywf_unlisted_blog_demo.init import init_group
 from cookiecutter_pywf_unlisted_blog_demo.init import init_subgroup
@@ -38,13 +42,16 @@ from cookiecutter_pywf_unlisted_blog_demo.page import PageSpec
 from cookiecutter_pywf_unlisted_blog_demo.parser import parse_blog
 from cookiecutter_pywf_unlisted_blog_demo.parser import parse_subgroup
 from cookiecutter_pywf_unlisted_blog_demo.paths import path_enum
+from cookiecutter_pywf_unlisted_blog_demo.search_page import SEARCH_SLUG_LENGTH
 from cookiecutter_pywf_unlisted_blog_demo.update_subgroup import update_all_subgroups
 from cookiecutter_pywf_unlisted_blog_demo.utils import is_valid_blog_id
+from cookiecutter_pywf_unlisted_blog_demo.utils import new_blog_id
 
 DIR_TEST_BLOGS = Path(__file__).parent / "data" / "blogs"
 
 DOMAIN = "ubdemo-blogs.example.com"
 PREFIX = "ubdemo-prefix/blogs"
+_PACKAGED_MERMAID_JS = path_enum.dir_package / "static" / "mermaid.min.js"
 
 # Known VALID blog_ids in the test data (see the README.md files under
 # tests/data/blogs/).
@@ -564,6 +571,88 @@ class TestDraftsAndBuildTimeToc:
         assert ids["02-draft"] not in page_html
         assert ids["02-draft"] not in page_md
 
+    def test_no_vendor_dir_without_a_diagram(self, tmp_path):
+        """No page draws a diagram, so the output root holds page dirs only."""
+        report, *_, out, _ = self._site(tmp_path)
+        assert report.built
+        assert not (out / VENDOR_DIRNAME).exists()
+
+    def test_search_page(self, tmp_path):
+        """
+        With a slug, the build writes ``<slug>/index.html`` listing every
+        published page (no draft) and records the slug's hash.
+        """
+        slug = new_blog_id(length=SEARCH_SLUG_LENGTH)
+        blogs = tmp_path / "blogs"
+        self._site(tmp_path)  # builds once without a slug
+        out = tmp_path / "out-search"
+        report = build_all_blogs(
+            domain=DOMAIN,
+            prefix=PREFIX,
+            dir_blogs=blogs,
+            dir_built=out,
+            workers=1,
+            real_run=True,
+            search_slug=slug,
+            github_repo_url="https://github.com/o/r",
+        )
+        page = (out / slug / "index.html").read_text("utf-8")
+        ids = {b.blog_id for b in report.built}
+        assert report.search_entries == len(ids) == 3  # subgroup, 01, 03
+        assert _referenced_page_ids(page) == ids
+        assert read_build_manifest(out).search_slug_sha256 == hash_search_slug(slug)
+        # The output root: page dirs plus the search dir, nothing else.
+        assert {p.name for p in out.iterdir()} == ids | {slug}
+
+    def test_manifest_records_every_written_file_with_its_md5(self, tmp_path):
+        """
+        The workers hash what they write: the manifest lists exactly the
+        files in the output, each with the right MD5, in source order.
+        """
+        slug = new_blog_id(length=SEARCH_SLUG_LENGTH)
+        blogs = tmp_path / "blogs"
+        self._site(tmp_path)
+        results = {}
+        for workers in (1, 3):
+            out = tmp_path / f"out-{workers}"
+            build_all_blogs(
+                domain=DOMAIN,
+                prefix=PREFIX,
+                dir_blogs=blogs,
+                dir_built=out,
+                workers=workers,
+                real_run=True,
+                search_slug=slug,
+            )
+            objects = read_build_manifest(out).objects
+            on_disk = sorted(
+                p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file()
+            )
+            assert sorted(o.key for o in objects) == on_disk
+            for o in objects:
+                assert (o.md5, o.size) == hash_file(out / o.key)
+            pages = [o for o in objects if o.source]
+            assert [o.source for o in pages] == sorted(o.source for o in pages)
+            assert all(o.source.startswith("blogs/g/sg") for o in pages)
+            assert all(o.key.startswith(o.blog_id + "/") for o in pages)
+            assert [o.key for o in objects if not o.source] == [f"{slug}/index.html"]
+            results[workers] = objects
+        assert results[1] == results[3]
+
+    def test_bad_search_slug_fails_before_any_write(self, tmp_path):
+        out = tmp_path / "out"
+        (out / "keep").mkdir(parents=True)
+        with pytest.raises(ValueError, match="ULBLOG_SEARCH_SLUG"):
+            build_all_blogs(
+                domain=DOMAIN,
+                prefix=PREFIX,
+                dir_blogs=tmp_path / "blogs",
+                dir_built=out,
+                real_run=True,
+                search_slug="too-short",
+            )
+        assert (out / "keep").is_dir()
+
     def test_draft_not_in_llms_txt_and_manifest_written(self, tmp_path):
         _, readmes, ids, _, _, out, root = self._site(tmp_path)
         full = (root / ".claude/skills/ulblog-search/llms-full.txt").read_text("utf-8")
@@ -602,7 +691,10 @@ def unlisted_site(tmp_path) -> dict:
                 description=f"What {blog_name} covers.",
             )
             with readme.open("a", encoding="utf-8") as f:
-                f.write("\nBody paragraph.\n\n![figure](cover.svg)\n")
+                f.write(
+                    "\nBody paragraph.\n\n![figure](cover.svg)\n\n"
+                    "```mermaid\ngraph TD\n  A --> B\n```\n"
+                )
             (blog_dir / "cover.svg").write_text("<svg/>", encoding="utf-8")
             blog_id = parse_blog(
                 readme.read_text(encoding="utf-8")
@@ -664,11 +756,23 @@ def _all_page_ids(site: dict) -> set[str]:
 
 class TestUnlistedInvariant:
     def test_top_level_has_only_page_dirs(self, unlisted_site):
-        """The output root holds only ``<blog_id>/`` dirs: no home page, archive, sitemap, feed, robots.txt."""
+        """
+        The output root holds only ``<blog_id>/`` dirs, plus ``_vendor/`` with
+        exactly the packaged mermaid.js (nothing about any post): no home
+        page, archive, sitemap, feed, robots.txt.
+        """
         dir_built = unlisted_site["dir_built"]
-        entries = list(dir_built.iterdir())
-        assert all(p.is_dir() for p in entries)
-        assert {p.name for p in entries} == _all_page_ids(unlisted_site)
+        all_entries = list(dir_built.iterdir())
+        assert all(p.is_dir() for p in all_entries)
+        assert {p.name for p in all_entries} == _all_page_ids(unlisted_site) | {
+            VENDOR_DIRNAME
+        }
+        vendor_files = [
+            p for p in (dir_built / VENDOR_DIRNAME).rglob("*") if p.is_file()
+        ]
+        assert vendor_files == [dir_built / MERMAID_VENDOR_PATH]
+        assert vendor_files[0].read_bytes() == _PACKAGED_MERMAID_JS.read_bytes()
+        entries = [p for p in all_entries if p.name != VENDOR_DIRNAME]
         for name in [
             "index.html",
             "index.md",
@@ -719,11 +823,15 @@ class TestUnlistedInvariant:
                 assert _PAGE_REF_RE.findall(prompt) == [blog_id]
                 assert own_md_url in prompt
 
-                # Relative links stay inside the page's own directory.
+                # Relative links stay inside the page's own directory; the
+                # one exception is the shared mermaid.js.
                 for ref in re.findall(r'(?:href|src)="([^"]+)"', page_html):
                     if ref.startswith(("https://", "http://", "#", "data:")):
                         continue
+                    if ref == f"../{MERMAID_VENDOR_PATH}":
+                        continue
                     assert "/" not in ref and ".." not in ref, ref
+                assert f'src="../{MERMAID_VENDOR_PATH}"' in page_html
 
     def test_subgroup_page_links_only_its_own_blogs(self, unlisted_site):
         """
@@ -761,8 +869,14 @@ class TestUnlistedInvariant:
             assert '<meta name="referrer" content="no-referrer">' in page_html
 
     def test_page_dir_names_are_unguessable(self, unlisted_site):
-        """A page dir name is its blog_id: a valid random ID, with no sequence, slug, or group / subgroup name."""
+        """
+        A page dir name is its blog_id: a valid random ID, with no sequence,
+        slug, or group / subgroup name. ``_vendor`` can never be a blog_id
+        (``_`` is not in the charset), so it cannot shadow a page.
+        """
+        assert not is_valid_blog_id(VENDOR_DIRNAME)
         names = [p.name for p in unlisted_site["dir_built"].iterdir()]
+        names.remove(VENDOR_DIRNAME)
         for name in names:
             assert is_valid_blog_id(name)
             for word in ["demo-group", "series", "alpha", "beta", "01", "02"]:
@@ -791,7 +905,9 @@ class TestUnlistedInvariant:
         md_files = [p for p in dir_built.rglob("*") if p.suffix.lower() == ".md"]
         assert len(md_files) == len(sources)
         assert all(p.name == "index.md" for p in md_files)
-        assert not list(dir_built.rglob("_*"))
+        # Nothing named like a planning note; ``_vendor/`` is the one
+        # underscore name, and it holds only mermaid.js.
+        assert [p.name for p in dir_built.rglob("_*")] == [VENDOR_DIRNAME]
 
     def test_share_text_names_only_its_own_page(self, unlisted_site):
         """

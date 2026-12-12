@@ -79,6 +79,22 @@ INDEX_HTML_FILENAME = "index.html"
 #: next to a post never leave the machine.
 RAW_MD_FILENAME = "index.md"
 
+#: The one top-level folder next to the ``<blog_id>/`` page folders, in the
+#: build output and under the R2 prefix. It holds third-party files shared by
+#: every page (today only mermaid.js), never anything about a post, so knowing
+#: its name leads to no page. ``delete-orphans`` never deletes under it.
+VENDOR_DIRNAME = "_vendor"
+
+#: The mermaid version shipped in ``static/mermaid.min.js`` (MIT, license in
+#: ``static/mermaid.LICENSE``). It is part of the published path, so the file
+#: under one path never changes and can be cached forever; an upgrade gets a
+#: new path. See the renderer for the upgrade checklist.
+MERMAID_VERSION = "11.16.1"
+
+#: Path of the vendored mermaid.js, relative to the build root and to the R2
+#: prefix. Pages with a diagram load it as ``../`` + this path.
+MERMAID_VENDOR_PATH = f"{VENDOR_DIRNAME}/mermaid@{MERMAID_VERSION}/mermaid.min.js"
+
 
 class MetadataKeyEnum(str, enum.Enum):
     """
@@ -187,4 +203,6 @@ class EnvVarNameEnum(str, enum.Enum):
     r2_access_key = "ULBLOG_R2_ACCESS_KEY"  #: Access Key ID of the R2 API token. Sensitive.
     r2_secret_key = "ULBLOG_R2_SECRET_KEY"  #: Secret Access Key of the R2 API token. Sensitive.
     r2_endpoint = "ULBLOG_R2_ENDPOINT"  #: ``https://<account_id>.r2.cloudflarestorage.com``. Contains the account ID, so treat as sensitive.
+    search_slug = "ULBLOG_SEARCH_SLUG"  #: Optional. 32-character slug of the private search page; empty means no search page. Secret: keep it in ``mise.local.toml``.
+    github_repo_url = "ULBLOG_GITHUB_REPO_URL"  #: Optional. ``https://github.com/<owner>/<repo>``, for the source links on the search page.
     # fmt: on

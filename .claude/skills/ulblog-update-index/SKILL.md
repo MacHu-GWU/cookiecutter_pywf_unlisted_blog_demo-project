@@ -45,7 +45,7 @@ mise run ulblog-check-all
 mise run ulblog-build-real-run
 ```
 
-它只改本地文件（README 的本地链接行、`tmp/blogs/`、`llms.txt`），不碰 R2。
+它只改本地文件（README 的本地链接行、`tmp/build/blogs/`、`llms.txt`），不碰 R2。
 
 ### 5. 汇报
 

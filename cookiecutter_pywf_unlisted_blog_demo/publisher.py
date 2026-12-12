@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 
 """
-Blog publishing pipeline: sync the local build output in ``tmp/blogs/`` to
+Blog publishing pipeline: sync the local build output in ``tmp/build/blogs/`` to
 Cloudflare R2 (over the S3 protocol).
 
 Input: the ``<blog_id>/index.html`` files rendered by :mod:`.builder` under
@@ -40,8 +40,18 @@ Design and constraints:
   ``blog_id`` still appears in a README under ``dir_blogs`` that is not a
   draft (the page was meant to stay; the build just did not produce it).
   Marking a post ``draft: true`` is how to take it down on purpose.
-- Uploads run in key alphabetical order, so two runs on the same input produce
-  identical PublishReports, which makes them easy to diff.
+- Shared vendor files: the one file under ``_vendor/``
+  (:data:`~.constants.MERMAID_VENDOR_PATH`) is uploaded too, accepted by its
+  exact path (``.js`` is not in the extension allowlist). Its path carries
+  the version, so its bytes never change: it is uploaded with an immutable
+  ``Cache-Control``. Nothing under ``<prefix>/_vendor/`` is ever an orphan: an
+  old mermaid version stays for readers who still hold an old page.
+- Concurrency: the build workers hash each file they write and the build
+  manifest records it; publish lists the remote ETags once, compares in the
+  main thread, and runs the PutObject calls in a thread pool (see
+  :func:`publish_all_blogs`).
+- Reports and logs are in key alphabetical order, so two runs on the same
+  input produce identical PublishReports, which makes them easy to diff.
 """
 
 from __future__ import annotations
@@ -51,10 +61,16 @@ import base64
 import dataclasses
 import hashlib
 import mimetypes
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import as_completed
 from pathlib import Path
 
 from .constants import ALLOWED_PUBLIC_FILE_EXTS
+from .constants import MERMAID_VENDOR_PATH
 from .constants import RAW_MD_FILENAME
+from .constants import VENDOR_DIRNAME
+from .build_manifest import BuildManifest
+from .build_manifest import StaleBuildError
 from .build_manifest import check_build_is_fresh
 from .parser import parse_blog
 from .logger import logger
@@ -67,7 +83,7 @@ if T.TYPE_CHECKING:  # pragma: no cover
 # Extensions the publisher accepts: same as
 # :data:`cookiecutter_pywf_unlisted_blog_demo.constants.ALLOWED_PUBLIC_FILE_EXTS`.
 # Any file outside the allowlist (e.g. ``.DS_Store`` / ``Thumbs.db`` / temp files)
-# is never uploaded, so even if it lands in ``tmp/blogs/`` by mistake it cannot
+# is never uploaded, so even if it lands in ``tmp/build/blogs/`` by mistake it cannot
 # pollute R2.
 _ALLOWED_OBJECT_EXTS = ALLOWED_PUBLIC_FILE_EXTS
 
@@ -85,6 +101,15 @@ _EXPLICIT_CONTENT_TYPES: dict[str, str] = {
     ".svg": "image/svg+xml",
     ".md": "text/markdown; charset=utf-8",
 }
+
+# Cache header for the versioned vendor file: its bytes never change under one
+# path, so browsers and Cloudflare may keep it for a year without revalidating.
+_IMMUTABLE_CACHE_CONTROL = "public, max-age=31536000, immutable"
+
+#: Default number of threads :func:`publish_all_blogs` uses to hash local
+#: files and to upload. The work is network bound, so this is not tied to the
+#: CPU count.
+DEFAULT_PUBLISH_WORKERS = 16
 
 # Hard limit for a single-part PutObject. AWS / R2 actually allow 5 GB, but in a
 # blog any object > 5 MB is a red flag (an uncompressed image, a stray video).
@@ -188,8 +213,17 @@ def _iter_local_files(dir_built: Path) -> T.Iterator[Path]:
        (:data:`~cookiecutter_pywf_unlisted_blog_demo.constants.RAW_MD_FILENAME`):
        ``.md`` as an extension stays blocked, so a planning note such as
        ``_plan.md`` never goes live even if it lands in the output.
+
+    3. **Vendor folder** — of ``dir_built/_vendor/`` only the exact
+       :data:`~cookiecutter_pywf_unlisted_blog_demo.constants.MERMAID_VENDOR_PATH`
+       is accepted (when the build wrote it); anything else there is ignored.
     """
-    for blog_dir in sorted(p for p in dir_built.iterdir() if p.is_dir()):
+    vendor_file = dir_built / MERMAID_VENDOR_PATH
+    if vendor_file.is_file():
+        yield vendor_file
+    for blog_dir in sorted(
+        p for p in dir_built.iterdir() if p.is_dir() and p.name != VENDOR_DIRNAME
+    ):
         for entry in sorted(blog_dir.iterdir()):
             if not entry.is_file():
                 continue
@@ -254,21 +288,33 @@ def publish_all_blogs(
     real_run: bool = False,
     verbose: bool = False,
     dir_blogs: Path | None = None,
+    workers: int = DEFAULT_PUBLISH_WORKERS,
+    search_slug: str = "",
 ) -> PublishReport:
     """
     Sync every file under ``dir_built`` to ``s3://<bucket>/<prefix>/``.
 
-    Workflow:
+    Workflow, in three stages:
 
-    1. Scan the files under ``dir_built``; each key is
-       ``<prefix>/<relative path>``.
-    2. Fetch all remote ETags with one ListObjectsV2 call; comparisons are then
-       in-memory lookups, with no HEAD requests.
-    3. Remote ETag equals local MD5 → skipped; missing → create; differs →
-       update.
-    4. With ``real_run=True``, create/update go through PutObject (with
-       ``Content-Type`` and ``ContentMD5``). With ``real_run=False`` (the
-       default), no write request is sent.
+    1. One ListObjectsV2 pass fetches every remote key and ETag (1000 per
+       page, no HEAD requests). The local MD5s come from the build manifest:
+       the build workers hashed each file as they wrote it
+       (:class:`~.build_manifest.BuiltObject`), so nothing is read here; the
+       output must hold exactly the files the manifest lists. Without
+       ``dir_blogs`` (no manifest check), a thread pool hashes the files while
+       the listing runs. Each key is ``<prefix>/<relative path>``.
+    2. **Main thread.** Every local file is compared against the ETag map, in
+       sorted order: remote ETag equals local MD5 → skipped; missing →
+       create; differs → update.
+    3. **Concurrent.** With ``real_run=True``, a thread pool sends a PutObject
+       (with ``Content-Type`` and ``ContentMD5``) per create/update, logging
+       ``⬆️ [i/n] <key>`` as each finishes (so in completion order). With
+       ``real_run=False`` (the default), no write request is sent.
+
+    Then a summary in the folder order of ``blogs/``: one block per source
+    README with its created / updated files, the vendor file and the search
+    page last, and the counts. The search page slug is masked in every log
+    line (:func:`mask_search_slug`).
 
     This function **never deletes** an R2 object — use
     :func:`delete_r2_orphans` for that.
@@ -288,6 +334,10 @@ def publish_all_blogs(
     :param dir_blogs: the source folder. When given, the build manifest must
         match it and ``domain`` / ``prefix`` (:func:`~.build_manifest.check_build_is_fresh`);
         ``None`` skips the check.
+    :param workers: threads for hashing and for uploading, defaults to
+        :data:`DEFAULT_PUBLISH_WORKERS`; ``1`` is serial.
+    :param search_slug: the search page slug in the config (``""`` for none),
+        checked against the build manifest together with ``dir_blogs``.
 
     :returns: :class:`PublishReport`.
 
@@ -295,7 +345,8 @@ def publish_all_blogs(
     :raises NotADirectoryError: ``dir_built`` is not a directory.
     :raises ValueError: a file exceeds the single-part upload size limit.
     :raises ~.build_manifest.StaleBuildError: the build does not match
-        ``dir_blogs`` or the config.
+        ``dir_blogs`` or the config, or files were added to or removed from
+        the output after the build.
     """
     with logger.disabled(disable=not verbose):
         return _publish_all_blogs_impl(
@@ -306,6 +357,8 @@ def publish_all_blogs(
             dir_built=dir_built,
             real_run=real_run,
             dir_blogs=dir_blogs,
+            workers=workers,
+            search_slug=search_slug,
         )
 
 
@@ -320,63 +373,181 @@ def _validate_file_size(local_path: Path, size: int) -> None:
         )
 
 
-def _sync_one_file(
-    local_path: Path,
+@dataclasses.dataclass(frozen=True)
+class _LocalFile:
+    """One local file with its MD5: from the build manifest, or hashed here."""
+
+    # fmt: off
+    path: Path
+    size: int
+    md5_digest: bytes
+    source: str = ""  # source README relative to the repo root, "" if unknown
+    # fmt: on
+
+
+def _hash_local_file(local_path: Path) -> _LocalFile:
+    """Read one file and hash it (runs in a worker thread)."""
+    size = local_path.stat().st_size
+    _validate_file_size(local_path, size)
+    return _LocalFile(
+        path=local_path,
+        size=size,
+        md5_digest=_md5_digest(local_path.read_bytes()),
+    )
+
+
+def _local_files_from_manifest(
+    dir_built: Path,
+    manifest: BuildManifest,
+) -> list[_LocalFile]:
+    """
+    The publishable files under ``dir_built`` with the MD5 the build recorded,
+    so nothing is read or hashed again. The output must hold exactly the files
+    the manifest lists (after the allowlist), or the build is stale.
+
+    :raises ~.build_manifest.StaleBuildError: a file was added to or removed
+        from the output after the build.
+    """
+    by_key = {o.key: o for o in manifest.objects}
+    paths = list(_iter_local_files(dir_built))
+    keys = {p.relative_to(dir_built).as_posix() for p in paths}
+    unknown = sorted(keys - set(by_key))
+    missing = sorted(set(by_key) - keys)
+    if unknown or missing:
+        raise StaleBuildError(
+            "🚨 The build output changed after the build "
+            f"(not in the manifest: {len(unknown)}, missing: {len(missing)}). "
+            "Run `mise run ulblog-build-real-run`, then retry."
+        )
+    result: list[_LocalFile] = []
+    for path in paths:
+        o = by_key[path.relative_to(dir_built).as_posix()]
+        _validate_file_size(path, o.size)
+        result.append(
+            _LocalFile(
+                path=path,
+                size=o.size,
+                md5_digest=bytes.fromhex(o.md5),
+                source=o.source,
+            )
+        )
+    return result
+
+
+def _plan_one_file(
+    local: _LocalFile,
     dir_built: Path,
     prefix: str,
     domain: str,
     remote_etags: dict[str, str],
-    s3_client: "S3Client | None",
-    bucket: str,
-    real_run: bool,
 ) -> SkippedObject | PublishedObject:
-    """Compare a local file with its remote ETag and decide skip / create / update.
-
-    Runs PutObject when ``real_run=True`` and the file is not skipped.
-    Returns a SkippedObject (ETag match) or a PublishedObject (create/update).
     """
-    size = local_path.stat().st_size
-    _validate_file_size(local_path, size)
-
-    key = _build_s3_key(local_path, dir_built, prefix)
+    Compare one local file with the remote ETag map (main thread only):
+    skip on a match, otherwise create (absent) or update (different).
+    """
+    key = _build_s3_key(local.path, dir_built, prefix)
     url = _key_to_url(domain, key)
-    data = local_path.read_bytes()
-    local_md5_digest = _md5_digest(data)
-    local_md5_hex = local_md5_digest.hex()
-
     remote_etag = remote_etags.get(key)
-
-    # ETag match → skip
-    if remote_etag == local_md5_hex:
-        logger.info(f"  🔵 {url}  (skip, etag match)")
+    if remote_etag == local.md5_digest.hex():
         return SkippedObject(
-            local_path=local_path, s3_key=key, s3_url=url, etag=remote_etag
+            local_path=local.path, s3_key=key, s3_url=url, etag=remote_etag
         )
-
-    # create / update
-    action = PUBLISH_ACTION_CREATE if remote_etag is None else PUBLISH_ACTION_UPDATE
-    emoji = "🟢" if action == PUBLISH_ACTION_CREATE else "🟡"
-    content_type = _guess_content_type(local_path)
-
-    if real_run:
-        s3_client.put_object(
-            Bucket=bucket,
-            Key=key,
-            Body=data,
-            ContentType=content_type,
-            ContentMD5=base64.b64encode(local_md5_digest).decode("ascii"),
-        )
-        logger.info(f"  {emoji} {url}  ({action}, {size}B, {content_type})")
-    else:
-        logger.info(f"  {emoji} {url}  (would {action}, {size}B, {content_type})")
-
     return PublishedObject(
-        local_path=local_path,
+        local_path=local.path,
         s3_key=key,
         s3_url=url,
-        size=size,
-        content_type=content_type,
-        action=action,
+        size=local.size,
+        content_type=_guess_content_type(local.path),
+        action=PUBLISH_ACTION_CREATE if remote_etag is None else PUBLISH_ACTION_UPDATE,
+    )
+
+
+def _put_one_file(
+    obj: PublishedObject,
+    md5_digest: bytes,
+    s3_client: "S3Client",
+    bucket: str,
+    dir_built: Path,
+) -> PublishedObject:
+    """
+    PutObject one planned upload (runs in a worker thread; boto3 clients are
+    thread safe). ``ContentMD5`` is the digest recorded by the build (or the
+    hashing stage), so a file changed since then is rejected by R2 instead of
+    uploaded unchecked.
+    """
+    extra: dict[str, str] = {}
+    if obj.local_path == dir_built / MERMAID_VENDOR_PATH:
+        extra["CacheControl"] = _IMMUTABLE_CACHE_CONTROL
+    s3_client.put_object(
+        Bucket=bucket,
+        Key=obj.s3_key,
+        Body=obj.local_path.read_bytes(),
+        ContentType=obj.content_type,
+        ContentMD5=base64.b64encode(md5_digest).decode("ascii"),
+        **extra,
+    )
+    return obj
+
+
+def mask_search_slug(text: str, search_slug: str) -> str:
+    """Replace the search page slug in a key, URL or log line with ``<search-page>``."""
+    if not search_slug:
+        return text
+    return text.replace(search_slug, "<search-page>")
+
+
+def _format_size(size: int) -> str:
+    if size < 1024:
+        return f"{size} B"
+    if size < 1024 * 1024:
+        return f"{size / 1024:.1f} KB"
+    return f"{size / 1024 / 1024:.1f} MB"
+
+
+_ACTION_EMOJI = {PUBLISH_ACTION_CREATE: "🟢", PUBLISH_ACTION_UPDATE: "🟡"}
+
+
+def _log_summary(
+    uploaded: list[PublishedObject],
+    skipped: list[SkippedObject],
+    sources: dict[str, str],
+    dir_built: Path,
+    real_run: bool,
+    search_slug: str,
+) -> None:
+    """
+    The final summary, in the folder order of ``blogs/``: one block per source
+    README (``source  →  <blog_id>/``) listing its created / updated files,
+    then the vendor file and the search page. Unchanged files are only
+    counted. Its shape (a ruler, indented blocks) is deliberately unlike the
+    one-line-per-upload progress log above it.
+    """
+    verb = "" if real_run else "would "
+    groups: dict[tuple[int, str, str], list[PublishedObject]] = {}
+    for obj in uploaded:
+        rel = obj.local_path.relative_to(dir_built).as_posix()
+        top = rel.split("/", 1)[0]
+        source = sources.get(obj.s3_key, "")
+        # Page files first, in source order; then everything else by key.
+        order = (0, source, top) if source else (1, "", top)
+        groups.setdefault(order, []).append(obj)
+    logger.ruler(f"📋 Summary ({'real run' if real_run else 'dry run'})", char="=")
+    if not groups:
+        logger.info("  nothing to upload: every file matches R2")
+    for (_, source, top), objs in sorted(groups.items()):
+        head = f"{source}  →  {top}/" if source else f"{top}/"
+        logger.info(mask_search_slug(head, search_slug))
+        for obj in sorted(objs, key=lambda o: o.s3_key):
+            rel = obj.local_path.relative_to(dir_built / top).as_posix()
+            logger.info(
+                f"    {_ACTION_EMOJI[obj.action]} {verb}{obj.action:<6}  "
+                f"{rel}  ({_format_size(obj.size)})"
+            )
+    created = sum(1 for u in uploaded if u.action == PUBLISH_ACTION_CREATE)
+    updated = sum(1 for u in uploaded if u.action == PUBLISH_ACTION_UPDATE)
+    logger.info(
+        f"🎉 done: 🟢 create={created}, 🟡 update={updated}, "
+        f"🔵 skip={len(skipped)} (unchanged)"
     )
 
 
@@ -388,45 +559,82 @@ def _publish_all_blogs_impl(
     dir_built: Path | None,
     real_run: bool,
     dir_blogs: Path | None = None,
+    workers: int = DEFAULT_PUBLISH_WORKERS,
+    search_slug: str = "",
 ) -> PublishReport:
     if dir_built is None:
         dir_built = path_enum.dir_tmp_blogs
 
     _validate_dir_built(dir_built)
+    manifest = None
     if dir_blogs is not None:
-        check_build_is_fresh(dir_built, dir_blogs, domain=domain, prefix=prefix)
+        manifest = check_build_is_fresh(
+            dir_built, dir_blogs, domain=domain, prefix=prefix, search_slug=search_slug
+        )
 
     prefix = prefix.strip("/")
-    uploaded: list[PublishedObject] = []
-    skipped: list[SkippedObject] = []
+    workers = max(1, workers)
 
     logger.ruler(f"☁️  Publish to s3://{bucket}/{prefix}/ (real_run={real_run})")
     logger.info(f"📂 scanning {dir_built}")
 
-    remote_etags = _fetch_remote_etag_map(s3_client, bucket, prefix)
-    logger.info(f"☁️  remote objects: {len(remote_etags)} (one ListObjectsV2 call)")
+    # Stage 1. One ListObjectsV2 pass for every remote key and ETag. The local
+    # MD5s come from the build manifest (the build workers hashed each file as
+    # they wrote it); without a manifest, a thread pool hashes them meanwhile.
+    with ThreadPoolExecutor(max_workers=workers + 1) as ex:
+        remote_future = ex.submit(_fetch_remote_etag_map, s3_client, bucket, prefix)
+        if manifest is not None and manifest.objects:
+            locals_ = _local_files_from_manifest(dir_built, manifest)
+            how = "MD5 from the build manifest"
+        else:
+            locals_ = list(ex.map(_hash_local_file, _iter_local_files(dir_built)))
+            how = f"MD5 hashed with {workers} threads"
+        remote_etags = remote_future.result()
+    logger.info(
+        f"☁️  remote objects: {len(remote_etags)}, local files: {len(locals_)} ({how})"
+    )
 
-    for local_path in _iter_local_files(dir_built):
-        result = _sync_one_file(
-            local_path,
-            dir_built,
-            prefix,
-            domain,
-            remote_etags,
-            s3_client,
-            bucket,
-            real_run,
-        )
+    # Stage 2, main thread only: compare against the ETag map, in sorted key
+    # order, so two runs give identical reports.
+    uploaded: list[PublishedObject] = []
+    skipped: list[SkippedObject] = []
+    digests: dict[str, bytes] = {}
+    sources: dict[str, str] = {}
+    for local in locals_:
+        result = _plan_one_file(local, dir_built, prefix, domain, remote_etags)
         if isinstance(result, SkippedObject):
             skipped.append(result)
         else:
             uploaded.append(result)
+            digests[result.s3_key] = local.md5_digest
+            sources[result.s3_key] = local.source
 
-    created = sum(1 for u in uploaded if u.action == PUBLISH_ACTION_CREATE)
-    updated = sum(1 for u in uploaded if u.action == PUBLISH_ACTION_UPDATE)
-    logger.info(
-        f"🎉 done: 🟢 create={created}, 🟡 update={updated}, 🔵 skip={len(skipped)}"
-    )
+    # Stage 3, concurrent: PutObject the planned uploads. Progress is logged
+    # as each one finishes, so its order varies; the first failure is
+    # re-raised here.
+    if real_run and uploaded:
+        logger.info(f"⬆️  uploading {len(uploaded)} files with {workers} threads")
+        with ThreadPoolExecutor(max_workers=workers) as ex:
+            futures = [
+                ex.submit(
+                    _put_one_file,
+                    obj,
+                    digests[obj.s3_key],
+                    s3_client,
+                    bucket,
+                    dir_built,
+                )
+                for obj in uploaded
+            ]
+            for i, future in enumerate(as_completed(futures), start=1):
+                obj = future.result()
+                logger.info(
+                    mask_search_slug(
+                        f"  ⬆️  [{i}/{len(uploaded)}] {obj.s3_key}", search_slug
+                    )
+                )
+
+    _log_summary(uploaded, skipped, sources, dir_built, real_run, search_slug)
 
     return PublishReport(
         bucket=bucket,
@@ -502,6 +710,7 @@ def delete_r2_orphans(
     real_run: bool = False,
     verbose: bool = False,
     dir_blogs: Path | None = None,
+    search_slug: str = "",
 ) -> DeleteReport:
     """
     Compare ``dir_built`` with the remote ``s3://<bucket>/<prefix>/``, list
@@ -520,6 +729,9 @@ def delete_r2_orphans(
         :attr:`PathEnum.dir_tmp_blogs`.
     :param real_run: defaults to False, i.e. dry-run. Only True deletes.
     :param verbose: defaults to False (silent). True logs each key.
+    :param search_slug: the search page slug in the config (``""`` for none),
+        checked against the build manifest together with ``dir_blogs``. After
+        a slug change and a rebuild, the old search page is an orphan.
 
     :returns: :class:`DeleteReport`.
 
@@ -541,6 +753,7 @@ def delete_r2_orphans(
             dir_built=dir_built,
             real_run=real_run,
             dir_blogs=dir_blogs,
+            search_slug=search_slug,
         )
 
 
@@ -552,6 +765,7 @@ def _delete_r2_orphans_impl(
     dir_built: Path | None,
     real_run: bool,
     dir_blogs: Path | None = None,
+    search_slug: str = "",
 ) -> DeleteReport:
     if dir_built is None:
         dir_built = path_enum.dir_tmp_blogs
@@ -559,7 +773,7 @@ def _delete_r2_orphans_impl(
     _validate_dir_built(dir_built)
     if dir_blogs is not None:
         manifest = check_build_is_fresh(
-            dir_built, dir_blogs, domain=domain, prefix=prefix
+            dir_built, dir_blogs, domain=domain, prefix=prefix, search_slug=search_slug
         )
         if manifest.skipped:
             raise UnsafeDeleteError(
@@ -593,7 +807,11 @@ def _delete_r2_orphans_impl(
     remote_keys = _list_remote_keys(s3_client, bucket, prefix)
     logger.info(f"☁️  remote keys: {len(remote_keys)}")
 
-    orphans = sorted(set(remote_keys) - local_keys)
+    # Shared vendor files are never orphans (see the module docstring).
+    vendor_prefix = f"{prefix}/{VENDOR_DIRNAME}/"
+    orphans = sorted(
+        k for k in set(remote_keys) - local_keys if not k.startswith(vendor_prefix)
+    )
     logger.info(f"🔍 orphans: {len(orphans)}")
     if dir_blogs is not None:
         kept = _find_kept_blog_ids(

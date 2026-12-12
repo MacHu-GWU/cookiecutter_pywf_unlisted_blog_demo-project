@@ -40,6 +40,8 @@ class Config:
     r2_access_key: str = dataclasses.field(default="", repr=False)  #: R2 Access Key ID.
     r2_secret_key: str = dataclasses.field(default="", repr=False)  #: R2 Secret Access Key.
     r2_endpoint: str = dataclasses.field(default="", repr=False)  #: R2 S3 API endpoint.
+    search_slug: str = dataclasses.field(default="", repr=False)  #: Slug of the private search page (optional, secret).
+    github_repo_url: str = ""  #: GitHub URL of this repo (optional), for source links.
     # fmt: on
 
     @classmethod
@@ -87,4 +89,11 @@ class Config:
 
     def require_r2(self) -> None:
         """Check all fields R2 access needs: bucket, domain, prefix, 3 credentials."""
-        self.require(*(member.name for member in EnvVarNameEnum))
+        self.require(
+            "r2_bucket_name",
+            "r2_domain_name",
+            "r2_prefix_name",
+            "r2_access_key",
+            "r2_secret_key",
+            "r2_endpoint",
+        )

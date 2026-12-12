@@ -41,6 +41,7 @@ R2 满足这四点。它说 S3 协议，egress 免费，而决定性的一点是
 <bucket>/<prefix>/<blog_id>/index.html
 <bucket>/<prefix>/<blog_id>/index.md
 <bucket>/<prefix>/<blog_id>/architecture.svg
+<bucket>/<prefix>/_vendor/mermaid@<版本号>/mermaid.min.js   (全站共享，只在有图时上传)
 
 https://<domain>/<prefix>/<blog_id>/index.html
 ```
@@ -49,7 +50,16 @@ https://<domain>/<prefix>/<blog_id>/index.html
 
 **Group 页永不构建**，prefix 根上也什么都不发布：没有 `index.html`、没有 sitemap、没有 RSS、没有 `robots.txt`。没有 `robots.txt` 是故意的：它本身就是一份公开的目录清单。
 
-**noindex 是刻意的。** 每个 HTML 页都带 `<meta name="robots" content="noindex,nofollow">` 和 `<meta name="referrer" content="no-referrer">`。`index.md` 和图片带不了 meta，要覆盖它们，可选在自定义域名上加一条响应头规则，见 [13-publishing-to-r2.md](13-publishing-to-r2.md) 第 6 节。页面带 Open Graph 标签（`og:url` 只是本页自己的 URL），所以贴进聊天软件有标题和摘要的预览，这不会多暴露任何一页。
+**唯一的例外是 `_vendor/`。** 有 mermaid 图的页面要加载 mermaid.js（约 3.5 MB）。它随包附带一份固定版本，构建时写到 `<prefix>/_vendor/mermaid@<版本号>/mermaid.min.js`，所有页面共用这一份，浏览器下载一次就缓存。这样做的理由：
+
+- **不依赖第三方 CDN。** 读者打开页面不会请求别的站点，国内也能正常显示。
+- **不违背核心规则。** 这个文件是第三方代码，不含任何文章信息，猜到它的地址也找不到任何一篇博文。`_vendor` 不可能是合法的 `blog_id`（`_` 不在字符集里），不会和页面目录冲突。
+- **为什么不每篇各放一份。** 每份 3.5 MB，又换不来任何隐私上的好处，是过度设计。
+- **路径带版本号。** 同一路径下的内容永不改变，所以上传时带永久缓存头。升级 mermaid 换新路径；旧版本的文件留在 R2 上，`delete-orphans` 从不删除 `_vendor/` 下的任何东西。
+
+`_vendor/` 只放与文章无关的第三方文件。往里放任何依赖文章内容的东西（清单、某个系列的共享资源）都是设计变更。
+
+**noindex 是刻意的。** 每个 HTML 页都带 `<meta name="robots" content="noindex,nofollow">` 和 `<meta name="referrer" content="no-referrer">`。`index.md` 和图片带不了 meta，要覆盖它们，可选在自定义域名上加一条响应头规则，见 [13-publishing-to-r2.md](13-publishing-to-r2.md) 第 7 节。页面带 Open Graph 标签（`og:url` 只是本页自己的 URL），所以贴进聊天软件有标题和摘要的预览，这不会多暴露任何一页。
 
 ---
 
@@ -94,6 +104,13 @@ https://<domain>/<prefix>/<blog_id>/index.html
 作者需要一份完整的索引：有多少篇、哪些系列、发布了什么。这份索引**永远不能进 bucket**，因为它正是设计要避免的那个系统性入口。它留在本地：仓库里的 `README.md`，以及每次构建写进 `.claude/skills/ulblog-search/` 的 `llms.txt` 和 `llms-full.txt`，让 agent 能检索全部博文，而 bucket 里从不存在一份清单。
 
 同理，**博客源仓库必须是私有的。** 一个公开的源仓库就是一份完整目录：所有 `blog_id`、所有标题、所有草稿。本仓库只是模板的演示，由它生成的真实博客仓库一律设为 private。
+
+**唯一的例外：私人全文搜索页。** 作者自己要在手机、别的电脑上全文搜索全部文章，所以构建可以额外生成一个搜索页，发布到 `<prefix>/<slug>/index.html`。它列出所有已发布的页面，是全站唯一能通向所有文章的页面，只靠地址保护：
+
+- slug 是 32 位随机字符（`blog_id` 同一套字符集，约 187 bits），猜不到，也不可能和 `blog_id` 撞名。它只写在不进 git 的 `mise.local.toml` 里，构建日志从不打印它。
+- 风险只在地址泄露，例如浏览器历史同步、截图、误贴给别人。一旦泄露，地址暴露的就是整个合集，直到换 slug。**换 slug** 的做法：`ulblog new-search-slug` 生成新的，写进 `mise.local.toml`，重新构建、部署，再跑 `delete-orphans`，旧搜索页作为孤儿被删除。旧 slug 没重新构建就部署，会被拒绝。
+- 页面带 `noindex,nofollow` 和 `no-referrer`，不加载任何外部资源，从它点出去的链接不带 `Referer`。
+- 不设 `ULBLOG_SEARCH_SLUG` 就没有搜索页。这是作者 2026-12-11 权衡后的决定；除它之外，任何列出多篇文章的页面仍然是设计变更。
 
 如果某个读者需要一份精选合集，就为他建一个 subgroup：它的页面有自己不可猜的 `blog_id`，只列选中的那几篇。
 

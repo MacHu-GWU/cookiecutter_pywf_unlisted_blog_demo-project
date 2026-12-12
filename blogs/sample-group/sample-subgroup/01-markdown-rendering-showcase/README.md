@@ -80,7 +80,7 @@ mise run ulblog-build-real-run
 没有语言标签的代码块按纯文本显示:
 
 ```
-tmp/blogs/<blog_id>/index.html
+tmp/build/blogs/<blog_id>/index.html
 ```
 
 表格:

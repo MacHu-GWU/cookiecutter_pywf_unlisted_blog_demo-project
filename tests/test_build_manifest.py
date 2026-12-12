@@ -1,9 +1,12 @@
 # -*- coding: utf-8 -*-
 
 from cookiecutter_pywf_unlisted_blog_demo.build_manifest import BuildManifest
+from cookiecutter_pywf_unlisted_blog_demo.build_manifest import BuiltObject
+from cookiecutter_pywf_unlisted_blog_demo.build_manifest import hash_file
 from cookiecutter_pywf_unlisted_blog_demo.build_manifest import StaleBuildError
 from cookiecutter_pywf_unlisted_blog_demo.build_manifest import check_build_is_fresh
 from cookiecutter_pywf_unlisted_blog_demo.build_manifest import fingerprint_sources
+from cookiecutter_pywf_unlisted_blog_demo.build_manifest import hash_search_slug
 from cookiecutter_pywf_unlisted_blog_demo.build_manifest import manifest_path
 from cookiecutter_pywf_unlisted_blog_demo.build_manifest import read_build_manifest
 from cookiecutter_pywf_unlisted_blog_demo.build_manifest import write_build_manifest
@@ -76,6 +79,24 @@ class TestWriteRead:
         assert read_build_manifest(tmp_path / "out") is None
 
 
+def test_objects_round_trip(tmp_path):
+    dir_blogs = _tree(tmp_path)
+    out = tmp_path / "out"
+    f = tmp_path / "f.bin"
+    f.write_bytes(b"abc")
+    md5, size = hash_file(f)
+    assert (md5, size) == ("900150983cd24fb0d6963f7d28e17f72", 3)
+    obj = BuiltObject(
+        key="id/index.html",
+        source="blogs/x/README.md",
+        blog_id="id",
+        md5=md5,
+        size=size,
+    )
+    write_build_manifest(out, dir_blogs, DOMAIN, PREFIX, objects=[obj])
+    assert read_build_manifest(out).objects == [obj]
+
+
 class TestCheckBuildIsFresh:
     def test_fresh(self, tmp_path):
         dir_blogs = _tree(tmp_path)
@@ -97,6 +118,18 @@ class TestCheckBuildIsFresh:
         write_build_manifest(tmp_path / "out", dir_blogs, DOMAIN, PREFIX)
         with pytest.raises(StaleBuildError, match="the config now says"):
             check_build_is_fresh(tmp_path / "out", dir_blogs, domain, prefix)
+
+    def test_search_slug_must_match_without_being_stored(self, tmp_path):
+        dir_blogs = _tree(tmp_path)
+        out = tmp_path / "out"
+        write_build_manifest(out, dir_blogs, DOMAIN, PREFIX, search_slug="s1")
+        assert "s1" not in manifest_path(out).read_text("utf-8")
+        assert read_build_manifest(out).search_slug_sha256 == hash_search_slug("s1")
+        check_build_is_fresh(out, dir_blogs, DOMAIN, PREFIX, search_slug="s1")
+        for other in ("", "s2"):
+            with pytest.raises(StaleBuildError, match="search page slug"):
+                check_build_is_fresh(out, dir_blogs, DOMAIN, PREFIX, search_slug=other)
+        assert hash_search_slug("") == ""
 
     def test_sources_changed(self, tmp_path):
         dir_blogs = _tree(tmp_path)

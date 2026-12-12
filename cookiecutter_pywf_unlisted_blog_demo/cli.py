@@ -52,20 +52,26 @@ from .models import Link
 from .parser import parse_blog
 from .paths import path_enum
 from .publisher import BuildArtifactsMissingError
+from .publisher import DEFAULT_PUBLISH_WORKERS
 from .publisher import UnsafeDeleteError
 from .publisher import delete_r2_orphans
+from .publisher import mask_search_slug
 from .publisher import publish_all_blogs
 from .repair import DuplicateBlogIdError
 from .repair import InvalidBlogIdError
 from .repair import repair_blog_ids as _repair_blog_ids
+from .search_page import SEARCH_SLUG_LENGTH
 from .update_subgroup import update_all_subgroups
 from .utils import build_blog_url
 from .utils import is_valid_blog_id
 from .utils import new_blog_id
 
 
-def _print_json(value: dict) -> None:
-    print(json.dumps(value, indent=4, ensure_ascii=False))
+def _print_json(value: dict, search_slug: str = "") -> None:
+    """Print as JSON; the search page slug, if given, is masked."""
+    print(
+        mask_search_slug(json.dumps(value, indent=4, ensure_ascii=False), search_slug)
+    )
 
 
 def _normalize_str_list(value: str | list | tuple | None) -> list[str] | None:
@@ -552,6 +558,16 @@ class Cli:
 
     # ------- build -------
 
+    def new_search_slug(self) -> None:
+        """
+        Print a new random slug for the private search page.
+
+        Put it in ``mise.local.toml`` (git-ignored) as ``ULBLOG_SEARCH_SLUG``
+        under ``[env]``, then rebuild and deploy. Rotating it (and running
+        ``delete-orphans``) retires the old search page URL.
+        """
+        print(new_blog_id(length=SEARCH_SLUG_LENGTH))
+
     def build(
         self,
         domain: str | None = None,
@@ -563,7 +579,11 @@ class Cli:
         print_json: bool = True,
     ) -> None:
         """
-        Scan ``blogs/`` and render every valid blog into ``tmp/blogs/<blog_id>/``.
+        Scan ``blogs/`` and render every valid blog into ``tmp/build/blogs/<blog_id>/``.
+
+        With ``ULBLOG_SEARCH_SLUG`` set, a real run also writes the private
+        search page ``tmp/build/blogs/<slug>/index.html`` (``search_entries`` in the
+        JSON counts its pages; the slug is never printed).
 
         :param skip_invalid: True by default: blogs without a VALID blog_id are
             skipped silently.
@@ -580,6 +600,8 @@ class Cli:
             report = build_all_blogs(
                 domain=config.r2_domain_name,
                 prefix=config.r2_prefix_name,
+                search_slug=config.search_slug,
+                github_repo_url=config.github_repo_url,
                 workers=workers,
                 skip_invalid=skip_invalid,
                 real_run=real_run,
@@ -607,6 +629,7 @@ class Cli:
                     "link_updated": [str(p) for p in report.link_updated],
                     "llms_txt_updated": [str(p) for p in report.llms_txt_updated],
                     "drafts": [str(p) for p in report.drafts],
+                    "search_entries": report.search_entries,
                 }
             )
 
@@ -622,16 +645,19 @@ class Cli:
         real_run: bool = False,
         verbose: bool = False,
         print_json: bool = True,
+        workers: int = DEFAULT_PUBLISH_WORKERS,
     ) -> None:
         """
-        Sync ``tmp/blogs/`` up to the R2 bucket.
+        Sync ``tmp/build/blogs/`` up to the R2 bucket.
 
         Uploads only, never deletes; orphans are handled by ``delete-orphans``.
         Refuses (exit 2) when the build is stale: made from other sources, or
-        with another domain or prefix (see :mod:`.build_manifest`).
+        with another domain or prefix (see :mod:`.build_manifest`). Local
+        files are hashed, and changed ones uploaded, by a thread pool.
 
         :param domain: Public domain (to show full URLs in logs and the JSON report).
-        :param verbose: If True, print the HEAD/PUT steps per object to stderr.
+        :param verbose: If True, print one line per object to stderr.
+        :param workers: Threads for hashing and uploading (16 by default).
         :param print_json: If True (the default), print the final result JSON to stdout.
         """
         config = _load_config(
@@ -651,6 +677,8 @@ class Cli:
                 real_run=real_run,
                 verbose=verbose,
                 dir_blogs=Path(dir_blogs) if dir_blogs else path_enum.dir_blogs,
+                workers=workers,
+                search_slug=config.search_slug,
             )
         except StaleBuildError as e:
             print("🚨 REFUSED TO PUBLISH", file=sys.stderr)
@@ -688,7 +716,8 @@ class Cli:
                         }
                         for s in report.skipped
                     ],
-                }
+                },
+                search_slug=config.search_slug,
             )
 
     def delete_orphans(
@@ -703,7 +732,7 @@ class Cli:
         print_json: bool = True,
     ) -> None:
         """
-        Compare local ``tmp/blogs/`` with the R2 bucket prefix; list / delete orphans.
+        Compare local ``tmp/build/blogs/`` with the R2 bucket prefix; list / delete orphans.
 
         Refuses (exit 2) when the build is missing or stale, when the last
         build skipped a page, or when an orphan's ``blog_id`` is still in a
@@ -730,6 +759,7 @@ class Cli:
                 real_run=real_run,
                 verbose=verbose,
                 dir_blogs=Path(dir_blogs) if dir_blogs else path_enum.dir_blogs,
+                search_slug=config.search_slug,
             )
         except (BuildArtifactsMissingError, StaleBuildError, UnsafeDeleteError) as e:
             print("🚨🚨🚨 REFUSED TO DELETE 🚨🚨🚨", file=sys.stderr)

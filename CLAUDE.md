@@ -8,7 +8,7 @@ Package: `cookiecutter_pywf_unlisted_blog_demo/` (import name `cookiecutter_pywf
 
 How to maintain this library: load `maintain-cookiecutter_pywf_unlisted_blog_demo-base` (architecture, the unlisted invariants and their tests, renderer, R2 publisher, `ulblog-` mise tasks). How to use its API: `pypi-cookiecutter_pywf_unlisted_blog_demo`.
 
-The core rule of this library: a single post opens from its own link, but one link never leads to the others. Changes that add a cross-page link, a root page, a sitemap or RSS feed, a group page, or an enumerable R2 key are design changes: ask first.
+The core rule of this library: a single post opens from its own link, but one link never leads to the others. Changes that add a cross-page link, a root page, a sitemap or RSS feed, a group page, or an enumerable R2 key are design changes: ask first. The one key outside a `<blog_id>/` folder is the shared, versioned `_vendor/mermaid@<version>/mermaid.min.js` (third-party code, nothing about any post); `_vendor/` holds nothing else. The one page that lists every page is the owner's private search page (`search_page.py`), only when `ULBLOG_SEARCH_SLUG` is set, at `<prefix>/<32-character slug>/index.html`; the slug lives in the git-ignored `mise.local.toml`: never print it, write it into a tracked file, or put it in a log.
 
 The design, decisions and writing standard live in the `ulblog-blog-standard` skill (the single source of truth; the Sphinx docs hold only the API reference).
 

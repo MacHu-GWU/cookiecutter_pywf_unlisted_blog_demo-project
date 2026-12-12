@@ -100,6 +100,7 @@ cookiecutter_pywf_unlisted_blog_demo = [
     "templates/*.jinja",
     "static/*.css",
     "static/*.js",
+    "static/mermaid.LICENSE",
 ]
 
 [tool.setuptools.packages.find]

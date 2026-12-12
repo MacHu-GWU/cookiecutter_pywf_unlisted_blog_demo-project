@@ -16,7 +16,7 @@ from cookiecutter_pywf_unlisted_blog_demo.api import build_all_blogs
 import cookiecutter_pywf_unlisted_blog_demo.api as cookiecutter_pywf_unlisted_blog_demo  # then cookiecutter_pywf_unlisted_blog_demo.build_all_blogs
 ```
 
-Gotcha: `dir_blogs` / `dir_built` default to `<package parent>/blogs` and `<package parent>/tmp/blogs`, which only make sense in a source checkout. From another project, always pass them explicitly.
+Gotcha: `dir_blogs` / `dir_built` default to `<package parent>/blogs` and `<package parent>/tmp/build/blogs`, which only make sense in a source checkout. From another project, always pass them explicitly.
 
 ## Public API
 
@@ -32,7 +32,7 @@ Constants (`constants.py`, `renderer.py`):
 - `AI_READER_BASE_URL`: `https://mini-tools.easyscalecloud.com/tools/chatbot-deeplink-fallback#q=`; a body containing it parses as INVALID.
 - `MetadataKeyEnum(str, Enum)`: front matter keys in emit order: `blog_id`, `description`, `author` (blog only), `created_at`, `updated_at`, `draft` (blog only, optional, written only when `true`).
 - `LOCAL_LINK_MARKER = "<!-- local-link -->"`: ends the local link line.
-- `EnvVarNameEnum(str, Enum)`: `r2_bucket_name`, `r2_domain_name`, `r2_prefix_name`, `r2_access_key`, `r2_secret_key`, `r2_endpoint` (values `ULBLOG_R2_*`).
+- `EnvVarNameEnum(str, Enum)`: `r2_bucket_name`, `r2_domain_name`, `r2_prefix_name`, `r2_access_key`, `r2_secret_key`, `r2_endpoint` (values `ULBLOG_R2_*`), plus the optional `search_slug` (`ULBLOG_SEARCH_SLUG`, secret) and `github_repo_url` (`ULBLOG_GITHUB_REPO_URL`).
 - `ROBOTS_META_CONTENT = "noindex,nofollow"`, `REFERRER_META_CONTENT = "no-referrer"`: put in every page `<head>`.
 - `logger: BlogLogger`: shared stderr logger; `.info(msg)`, `.ruler(msg, char="-")`, `.disabled(disable=True)` context manager.
 
@@ -92,8 +92,8 @@ Render and build (`renderer.py`, `builder.py`):
 - `is_copyable_asset(path: Path) -> bool` (in `utils.py`)
 - Local search index (`llms_txt.py`): `write_llms_txt(domain, prefix, dir_blogs, dir_out=None, real_run=True) -> list[Path]` writes `llms.txt` (subgroups) and `llms-full.txt` (subgroups and posts) into `default_dir_llms_txt(dir_blogs)` = `<dir_blogs>/../.claude/skills/ulblog-search/`, never published; `render_llms_txt(subgroups, domain, prefix, full) -> str`; `LLMS_TXT_FILENAME`, `LLMS_FULL_TXT_FILENAME`, `LLMS_TXT_SKILL_NAME`. `build_all_blogs` calls it (`dir_llms_txt=`; `BuildReport.llms_txt_updated`).
 - `build_one_blog(md_path, spec: PageSpec, dir_built_root) -> BuiltBlog`: writes `index.html`, `index.md`, assets.
-- `build_all_blogs(domain, prefix, dir_blogs=None, dir_built=None, workers=None, skip_invalid=True, real_run=False, verbose=False, dir_llms_txt=None) -> BuildReport`: real run wipes `dir_built` first and writes the build manifest; drafts are not built; duplicate IDs raise `ValueError`.
-- `BuildReport(built: list[BuiltBlog], skipped: list[SkippedBlog], link_updated, llms_txt_updated, drafts: list[Path])`, `BuiltBlog(md_path, blog_id, out_dir)`, `SkippedBlog(md_path, reason)`.
+- `build_all_blogs(domain, prefix, dir_blogs=None, dir_built=None, workers=None, skip_invalid=True, real_run=False, verbose=False, dir_llms_txt=None, search_slug="", github_repo_url="") -> BuildReport`: real run wipes `dir_built` first and writes the build manifest (and, with a valid `search_slug`, the private search page `dir_built/<slug>/index.html`, see `search_page.py` in ref/public-api.md); drafts are not built; duplicate IDs raise `ValueError`.
+- `BuildReport(built: list[BuiltBlog], skipped: list[SkippedBlog], link_updated, llms_txt_updated, drafts: list[Path])`, `BuiltBlog(md_path, blog_id, out_dir, objects)`, `SkippedBlog(md_path, reason)`.
 
 Build manifest (`build_manifest.py`):
 - `manifest_path(dir_built) -> Path`: `<dir_built>-manifest.json` (`MANIFEST_SUFFIX`), next to, never inside, the output.
@@ -101,7 +101,7 @@ Build manifest (`build_manifest.py`):
 - `check_build_is_fresh(dir_built, dir_blogs, domain, prefix) -> BuildManifest`: raises `StaleBuildError(RuntimeError)` on no manifest, another domain or prefix, or changed sources.
 
 Publish (`publisher.py`), takes an authenticated boto3 S3 client pointed at R2:
-- `publish_all_blogs(s3_client, bucket, prefix, domain, dir_built=None, real_run=False, verbose=False, dir_blogs=None) -> PublishReport`: upload only, skips objects whose ETag equals local MD5; `index.md` goes up as `text/markdown`, any other `.md` never. Given `dir_blogs`, raises `StaleBuildError` on a stale build.
+- `publish_all_blogs(s3_client, bucket, prefix, domain, dir_built=None, real_run=False, verbose=False, dir_blogs=None, workers=16) -> PublishReport`: hashes local files and uploads in a thread pool, compares ETags in one thread; upload only, skips objects whose ETag equals local MD5; `index.md` goes up as `text/markdown`, any other `.md` never. Given `dir_blogs`, raises `StaleBuildError` on a stale build.
 - `delete_r2_orphans(s3_client, bucket, prefix, domain, dir_built=None, real_run=False, verbose=False, dir_blogs=None) -> DeleteReport`: raises `BuildArtifactsMissingError` if no local `index.html`; given `dir_blogs`, also `StaleBuildError`, and `UnsafeDeleteError(RuntimeError)` when the build skipped pages or an orphan's `blog_id` is still in a non-draft README (take a post down with `draft: true`).
 - `PublishReport(bucket, prefix, real_run, uploaded: list[PublishedObject], skipped: list[SkippedObject])`, `PublishedObject(local_path, s3_key, s3_url, size, content_type, action)`, `SkippedObject(local_path, s3_key, s3_url, etag)`, `DeleteReport(bucket, prefix, real_run, orphans, deleted)`.
 

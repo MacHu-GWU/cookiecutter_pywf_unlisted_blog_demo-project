@@ -1,5 +1,5 @@
 ---
-description: "How renderer.py turns a README.md into a self-contained HTML page: Python-Markdown with two custom preprocessors, Pygments, client-side mermaid, the H2-only table of contents, the generated page header injected after the H1, inlined static files, and why MyST was not used. Read before changing how a page renders, adding a markdown feature, or swapping the markdown engine."
+description: "How renderer.py turns a README.md into a self-contained HTML page: Python-Markdown with two custom preprocessors, Pygments, client-side mermaid from the vendored `_vendor/` copy, the H2-only table of contents, the generated page header injected after the H1, inlined static files, and why MyST was not used. Read before changing how a page renders, adding a markdown feature, or swapping the markdown engine."
 ---
 
 # Renderer
@@ -16,7 +16,7 @@ description: "How renderer.py turns a README.md into a self-contained HTML page:
    - `_MermaidPreprocessor` (priority 27) stashes ```` ```mermaid ```` blocks as escaped `<pre class="mermaid">`.
    - `_FencedCodePreprocessor` (priority 26, before the built-in `fenced_code` at 25) highlights other fenced blocks with Pygments (`linenos="table"`, class `codehilite`) under a header bar with the language and a Copy button.
 4. `header_html` is spliced in right after the first `</h1>` of the converted body (at the top if there is no H1). The TOC therefore sits below the header.
-5. The page shell inlines `static/blog.css`, the Pygments `default` style and `static/copy.js`, appends `head_html` inside `<head>` (description, Open Graph tags, the `index.md` alternate link, from `page.render_head_html`), loads mermaid 11 from `_MERMAID_CDN` only when the body has a `<pre class="mermaid">` (a third-party script on a page that needs none is pure exposure), and adds the robots and referrer meta tags (`02-core-invariants.md`).
+5. The page shell inlines `static/blog.css`, the Pygments `default` style and `static/copy.js`, appends `head_html` inside `<head>` (description, Open Graph tags, the `index.md` alternate link, from `page.render_head_html`), loads mermaid only when the body has a `<pre class="mermaid">` (it is about 3.5 MB), as a classic `<script src="../_vendor/mermaid@<version>/mermaid.min.js">` (`_MERMAID_SRC`, relative to the page, so a domain change needs no rebuild of that tag and a local preview of `tmp/build/blogs/` works) followed by `mermaid.initialize({ startOnLoad: true })`, and adds the robots and referrer meta tags (`02-core-invariants.md`).
 
 ---
 
@@ -38,7 +38,8 @@ The output is one self-contained file. Images are not rewritten: relative paths 
 
 - Python-Markdown is not CommonMark: a nested list item needs 4 spaces of indentation. The writing standard says so (the writing-style reference of the `ulblog-blog-standard` skill).
 - The fenced-code regexes match only blocks that start at column 0.
-- mermaid is pinned to major version 11 on the CDN; the `@{ shape: ... }` node syntax needs 11.3 or later. Before a major bump, validate every mermaid block in `blogs/` with `mise run ulblog-check-mermaid` against the new version.
+- mermaid is vendored, not loaded from a CDN: `static/mermaid.min.js` (the npm package's `dist/mermaid.min.js`, MIT, license in `static/mermaid.LICENSE`) at exactly `constants.MERMAID_VERSION`. The `@{ shape: ... }` node syntax needs 11.3 or later. The build copies it to `tmp/build/blogs/` + `MERMAID_VENDOR_PATH` when any page has a diagram (`builder._write_vendor_files`); every page shares that one file, so the browser downloads it once.
+- To upgrade mermaid: replace `static/mermaid.min.js` and `static/mermaid.LICENSE` from the new npm release, bump `MERMAID_VERSION` and the `npm:mermaid` pin in `mise.toml` together (`tests/test_constants.py::test_mermaid_pins_agree` fails otherwise), run `mise run ulblog-check-mermaid`, rebuild and deploy. The new version gets a new path; the old file stays on R2 (never an orphan), so nothing a reader already holds breaks.
 
 ---
 

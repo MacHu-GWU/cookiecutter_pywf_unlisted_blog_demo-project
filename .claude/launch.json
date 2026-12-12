@@ -15,7 +15,7 @@
       "runtimeExecutable": "sh",
       "runtimeArgs": [
         "-c",
-        "exec .venv/bin/python -m http.server \"${PORT:-8766}\" --directory tmp/blogs"
+        "exec .venv/bin/python -m http.server \"${PORT:-8766}\" --directory tmp/build/blogs"
       ],
       "port": 8766
     }

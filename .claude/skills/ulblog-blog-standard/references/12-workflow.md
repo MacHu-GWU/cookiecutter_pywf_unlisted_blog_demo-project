@@ -40,7 +40,7 @@ mise run ulblog-build-real-run     # repair-blog-ids → update-subgroup → che
 mise run ulblog-check-mermaid      # 动过 mermaid 块就跑，退出码必须为 0
 ```
 
-构建只改本地文件，用户同意后 agent 可以跑。产物在 `tmp/blogs/<blog_id>/`，在浏览器里打开 `index.html` 检查。之后 `git diff blogs` 复查工具回写的 `blog_id`、`## 文章目录` 和本地链接行，提交。
+构建只改本地文件，用户同意后 agent 可以跑。产物在 `tmp/build/blogs/<blog_id>/`，在浏览器里打开 `index.html` 检查。之后 `git diff blogs` 复查工具回写的 `blog_id`、`## 文章目录` 和本地链接行，提交。
 
 ---
 

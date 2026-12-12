@@ -39,7 +39,7 @@ blogs/
 - An optional blog-only key `draft: true` keeps a post unpublished: it still gets a `blog_id` and is checked, but it is not built, gets no local link line, and is left out of the 文章目录, the subgroup AI reader prompt and `llms.txt`. Absent means not a draft; the emitter writes the key only when it is `true`.
 - Both subgroups and blogs are built into `<dir_built>/<blog_id>/index.html` plus `index.md` (the README minus its local link line; for a subgroup, with `## 文章目录` regenerated at build time, so it can differ from the README) plus assets; the build output maps 1:1 to `s3://<bucket>/<prefix>/`. A real build also writes `<dir_built>-manifest.json` next to (never inside) `dir_built`.
 - A body containing a hand-written AI reader link (`AI_READER_BASE_URL`) parses as INVALID: the build adds that link.
-- **Default paths:** `dir_blogs=None` means `<package parent>/blogs`, `dir_built=None` means `<package parent>/tmp/blogs`. These are right only in a source checkout of this repo; from any other project, pass both explicitly.
+- **Default paths:** `dir_blogs=None` means `<package parent>/blogs`, `dir_built=None` means `<package parent>/tmp/build/blogs`. These are right only in a source checkout of this repo; from any other project, pass both explicitly.
 - **Dry-run by default:** every function with `real_run` writes nothing unless `real_run=True`. `verbose=True` logs progress to stderr through `logger`.
 
 ---
@@ -59,6 +59,9 @@ blogs/
 | `TOC_ENTRY_FORMAT` | `"- [{title}]({url})"` | |
 | `INDEX_HTML_FILENAME` | `"index.html"` | The rendered page in each `<blog_id>/` |
 | `RAW_MD_FILENAME` | `"index.md"` | Verbatim copy of the source README, published next to `index.html`; the only `.md` ever published |
+| `VENDOR_DIRNAME` | `"_vendor"` | The one top-level folder beside the `<blog_id>/` dirs, for third-party files shared by every page; never an orphan |
+| `MERMAID_VERSION` | `"11.16.1"` | Version of the packaged `static/mermaid.min.js`; equals the `npm:mermaid` pin in `mise.toml` |
+| `MERMAID_VENDOR_PATH` | `"_vendor/mermaid@11.16.1/mermaid.min.js"` | Where the build writes mermaid.js (relative to the build root and the R2 prefix); a page with a diagram loads `../` + this |
 | `AI_READER_BASE_URL` | `"https://mini-tools.easyscalecloud.com/tools/chatbot-deeplink-fallback#q="` | Prefix of every AI reader deep link; the prompt follows, URL-encoded |
 | `ROBOTS_META_CONTENT` | `"noindex,nofollow"` | `<meta name="robots">` on every rendered page |
 | `REFERRER_META_CONTENT` | `"no-referrer"` | `<meta name="referrer">`, so the page URL never leaks through `Referer` |
@@ -66,7 +69,7 @@ blogs/
 Enums:
 
 - `MetadataKeyEnum(str, Enum)`: the front matter keys in the order the emitter writes them: `blog_id`, `description`, `author` (blog only), `created_at`, `updated_at`, `draft` (blog only, optional, written only when `true`).
-- `EnvVarNameEnum(str, Enum)`: `r2_bucket_name = "ULBLOG_R2_BUCKET_NAME"`, `r2_domain_name = "ULBLOG_R2_DOMAIN_NAME"`, `r2_prefix_name = "ULBLOG_R2_PREFIX_NAME"`, `r2_access_key = "ULBLOG_R2_ACCESS_KEY"`, `r2_secret_key = "ULBLOG_R2_SECRET_KEY"`, `r2_endpoint = "ULBLOG_R2_ENDPOINT"`.
+- `EnvVarNameEnum(str, Enum)`: `r2_bucket_name = "ULBLOG_R2_BUCKET_NAME"`, `r2_domain_name = "ULBLOG_R2_DOMAIN_NAME"`, `r2_prefix_name = "ULBLOG_R2_PREFIX_NAME"`, `r2_access_key = "ULBLOG_R2_ACCESS_KEY"`, `r2_secret_key = "ULBLOG_R2_SECRET_KEY"`, `r2_endpoint = "ULBLOG_R2_ENDPOINT"`, and the optional `search_slug = "ULBLOG_SEARCH_SLUG"` (secret; keep it in `mise.local.toml`) and `github_repo_url = "ULBLOG_GITHUB_REPO_URL"`.
 
 ### `logger`
 
@@ -250,12 +253,12 @@ The extras are `cached_property` values derived from `path`.
 
 ### `Config`
 
-Frozen dataclass with six `str` fields, default `""`: `r2_bucket_name`, `r2_domain_name`, `r2_prefix_name`, `r2_access_key`, `r2_secret_key`, `r2_endpoint`. Field names equal the `EnvVarNameEnum` member names. The three secrets are excluded from `repr`.
+Frozen dataclass with eight `str` fields, default `""`: `r2_bucket_name`, `r2_domain_name`, `r2_prefix_name`, `r2_access_key`, `r2_secret_key`, `r2_endpoint`, and the optional `search_slug` (not in `repr`) and `github_repo_url`. Field names equal the `EnvVarNameEnum` member names. The three secrets are excluded from `repr`.
 
 - `Config.load(**overrides: str | None) -> Config`: read each `EnvVarNameEnum` variable from `os.environ`; a non-empty override wins, `None` or `""` falls back to the env var. An unknown field name raises `TypeError`. Missing variables become `""`.
 - `config.require(*fields: str) -> None`: raise `ConfigError` listing the env var name of each empty field.
 - `config.require_link() -> None`: `r2_domain_name` and `r2_prefix_name`, enough to build public links.
-- `config.require_r2() -> None`: all six fields, needed to talk to R2.
+- `config.require_r2() -> None`: the six `r2_*` fields, needed to talk to R2.
 
 ```python
 from cookiecutter_pywf_unlisted_blog_demo.api import Config
@@ -356,7 +359,7 @@ Remove a leading `---` ... `---` block.
 
 ### `render_markdown_to_html(content: str, title: str | None = None, header_html: str = "", head_html: str = "") -> str`
 
-Render markdown (front matter allowed, stripped) into a standalone HTML5 page: `tables` and `toc` extensions, a TOC of H2 headings only placed right after the H1, Pygments highlighting with line numbers and a Copy button for fenced code with a language, and ```` ```mermaid ```` blocks left for mermaid.js (v11 from jsDelivr; the script is added only when the page has a mermaid block). The `<head>` carries `ROBOTS_META_CONTENT` and `REFERRER_META_CONTENT`. `header_html` is inserted right after the first `</h1>` (at the top of the body if there is no H1); `head_html` is appended inside `<head>`. The builder passes `render_page_header_html(spec)` and `render_head_html(spec)`. `title` defaults to the first H1, then `"Ubdemo Blog"`.
+Render markdown (front matter allowed, stripped) into a standalone HTML5 page: `tables` and `toc` extensions, a TOC of H2 headings only placed right after the H1, Pygments highlighting with line numbers and a Copy button for fenced code with a language, and ```` ```mermaid ```` blocks left for mermaid.js (the vendored copy at `../` + `MERMAID_VENDOR_PATH`; the script is added only when the page has a mermaid block). The `<head>` carries `ROBOTS_META_CONTENT` and `REFERRER_META_CONTENT`. `header_html` is inserted right after the first `</h1>` (at the top of the body if there is no H1); `head_html` is appended inside `<head>`. The builder passes `render_page_header_html(spec)` and `render_head_html(spec)`. `title` defaults to the first H1, then `"Ubdemo Blog"`.
 
 ```python
 html = ub.render_markdown_to_html("# Hello\n\n## Part 1\n\ntext\n")
@@ -397,13 +400,14 @@ Defined in `utils.py`. `True` for a suffix in `COPYABLE_SOURCE_EXTS` (case-insen
 
 Render one README to `dir_built_root/<spec.blog_id>/index.html` with the page header from `spec`, write the README minus its local link line (`strip_local_link`) as `index.md` next to it (with `## 文章目录` replaced by `spec.toc` when set, in both files), and copy its copyable sibling files. `_plan.md` and other `.md` files are never copied. Assumes the caller has validated `blog_id`.
 
-### `build_all_blogs(domain: str, prefix: str, dir_blogs: Path | None = None, dir_built: Path | None = None, workers: int | None = None, skip_invalid: bool = True, real_run: bool = False, verbose: bool = False, dir_llms_txt: Path | None = None) -> BuildReport`
+### `build_all_blogs(domain: str, prefix: str, dir_blogs: Path | None = None, dir_built: Path | None = None, workers: int | None = None, skip_invalid: bool = True, real_run: bool = False, verbose: bool = False, dir_llms_txt: Path | None = None, search_slug: str = "", github_repo_url: str = "") -> BuildReport`
 
 Build every blog and subgroup with a VALID `blog_id`, except drafts (listed in `BuildReport.drafts`). Other front matter fields are shown in the page header when VALID and left out otherwise. Groups are never built. `domain` and `prefix` are needed for the absolute links in the page header and the AI reader prompts.
 
 - `real_run=True` **deletes `dir_built` first**, writes the local link line of every buildable source README (`sync_local_link`, before rendering), then renders with that line stripped (`index.md` is the source minus it); dry-run writes nothing and reports what would be built and which READMEs' local link would change.
 - It also writes `llms.txt` and `llms-full.txt` with `write_llms_txt` into `dir_llms_txt` (default `default_dir_llms_txt(dir_blogs)`, the `ulblog-search` skill folder next to `blogs/`), never into `dir_built`; same dry-run rule, reported in `BuildReport.llms_txt_updated`.
 - A real run also writes the build manifest with `write_build_manifest` (see below).
+- With `search_slug` (validated first; `ValueError` before any write, the message never shows the slug), a real run also writes the private search page `dir_built/<search_slug>/index.html` (see "Private search page" below); `BuildReport.search_entries` counts its pages.
 - No VALID `blog_id`: skipped with a reason if `skip_invalid`, else `ValueError`.
 - Duplicate `blog_id`: always `ValueError`.
 - `workers=None` uses `os.cpu_count()` processes; `1` is serial.
@@ -417,8 +421,8 @@ for s in report.skipped:
     print(s.md_path, s.reason)
 ```
 
-- `BuildReport(built: list[BuiltBlog], skipped: list[SkippedBlog], link_updated: list[Path] = [], llms_txt_updated: list[Path] = [], drafts: list[Path] = [])`: `drafts` are the draft READMEs, not built.
-- `BuiltBlog(md_path: Path, blog_id: str, out_dir: Path)`
+- `BuildReport(built: list[BuiltBlog], skipped: list[SkippedBlog], link_updated: list[Path] = [], llms_txt_updated: list[Path] = [], drafts: list[Path] = [], search_entries: int = 0)`: `drafts` are the draft READMEs, not built; `search_entries` is the number of pages on the search page (0 when none was written).
+- `BuiltBlog(md_path: Path, blog_id: str, out_dir: Path, objects: list[BuiltObject] = [])`: `objects` are the files the worker wrote, each hashed as it was written
 - `SkippedBlog(md_path: Path, reason: str)`
 
 ### Local search index (`llms_txt.py`)
@@ -429,15 +433,27 @@ The index the `ulblog-search` skill reads. Local only: it lists every page, so i
 - `default_dir_llms_txt(dir_blogs: Path) -> Path`: `dir_blogs.parent / ".claude/skills" / LLMS_TXT_SKILL_NAME` (`ulblog-search`).
 - `render_llms_txt(subgroups: list[tuple[SubGroup, list[Blog]]], domain: str, prefix: str, full: bool) -> str`: the header holds the URL templates `https://<domain>/<prefix>/<blog_id>/index.md` and `.../index.html` once; each entry is `- <blog_id> <H1> | <description>` (` | <description>` left out when it is not VALID). Groups get no line; pages without a VALID `blog_id` and H1, and drafts, are left out.
 
+### Private search page (`search_page.py`)
+
+The one page that lists every published page, for the owner only, protected by its unguessable path `<prefix>/<slug>/`.
+
+- `SEARCH_SLUG_LENGTH = 32`; `is_valid_search_slug(slug: str) -> bool`: exactly 32 characters of `BLOG_ID_CHARSET` (so never a valid `blog_id`). Generate one with `new_blog_id(length=SEARCH_SLUG_LENGTH)`.
+- `SearchEntry(kind, blog_id, title, url, source_path, github_url, folders, description, body)`: frozen dataclass; `kind` is `SEARCH_KIND_BLOG` (`"blog"`) or `SEARCH_KIND_SUBGROUP` (`"subgroup"`); `source_path` is relative to the repo root (`blogs/...README.md`); `github_url` is `<repo url>/blob/HEAD/<source_path>` or `""`; `folders` is `group / subgroup[ / post]`.
+- `collect_search_entries(dir_blogs: Path, domain: str, prefix: str, github_repo_url: str = "") -> list[SearchEntry]`: subgroups and non-draft posts with a VALID `blog_id` and H1, in scan order.
+- `markdown_to_search_text(content: str) -> str`: README to plain text (no front matter, local link line, images, markdown marks, HTML tags, fence lines; link text, code and `_` kept).
+- `render_search_page(entries: list[SearchEntry], title: str = "博客搜索") -> str`: one self-contained page (noindex, no-referrer, nothing external); the index is embedded as JSON with every `<` escaped.
+- `write_search_page(dir_built: Path, search_slug: str, entries: list[SearchEntry]) -> Path`: writes `dir_built/<slug>/index.html`; `ValueError` for an invalid slug.
+
 ### Build manifest (`build_manifest.py`)
 
 What the last real build was made from, so publish and delete-orphans can refuse a stale build.
 
-- `MANIFEST_SUFFIX = "-manifest.json"`; `manifest_path(dir_built: Path) -> Path`: `<dir_built>-manifest.json`, next to the output folder (`tmp/blogs-manifest.json`), never inside it.
-- `BuildManifest(domain: str, prefix: str, fingerprint: str, skipped: list[str] = [], drafts: list[str] = [])`: frozen dataclass; `skipped` and `drafts` are source paths.
+- `MANIFEST_SUFFIX = "-manifest.json"`; `manifest_path(dir_built: Path) -> Path`: `<dir_built>-manifest.json`, next to the output folder (`tmp/build/blogs-manifest.json`), never inside it.
+- `BuildManifest(domain: str, prefix: str, fingerprint: str, skipped: list[str] = [], drafts: list[str] = [], search_slug_sha256: str = "")`: frozen dataclass; `skipped` and `drafts` are source paths; `search_slug_sha256` is `hash_search_slug(slug)` (SHA-256 hex, `""` for no search page), so the slug itself is never stored.
 - `fingerprint_sources(dir_blogs: Path) -> str`: SHA-256 over relative path, size and `mtime_ns` of every `README.md` and copyable asset (`stat` only). `_plan.md` and other local-only files do not count.
-- `write_build_manifest(dir_built, dir_blogs, domain, prefix, skipped=None, drafts=None) -> Path`, `read_build_manifest(dir_built) -> BuildManifest | None`.
-- `check_build_is_fresh(dir_built, dir_blogs, domain, prefix) -> BuildManifest`: raises `StaleBuildError(RuntimeError)` when there is no manifest, it records another domain or prefix, or the fingerprint changed.
+- `BuiltObject(key: str, source: str, blog_id: str, md5: str, size: int)`: one file the build wrote; `key` is relative to the output folder, `source` is the README relative to the repo root (`""` for the vendor file and the search page). `BuildManifest.objects: list[BuiltObject]` lists them all; `hash_file(path) -> (md5 hex, size)`.
+- `write_build_manifest(dir_built, dir_blogs, domain, prefix, skipped=None, drafts=None, search_slug="", objects=None) -> Path`, `read_build_manifest(dir_built) -> BuildManifest | None`.
+- `check_build_is_fresh(dir_built, dir_blogs, domain, prefix, search_slug="") -> BuildManifest`: raises `StaleBuildError(RuntimeError)` when there is no manifest, it records another domain or prefix or another search slug, or the fingerprint changed.
 
 ---
 
@@ -450,11 +466,11 @@ import boto3
 s3_client = boto3.client("s3", aws_access_key_id=..., aws_secret_access_key=..., endpoint_url="https://<account_id>.r2.cloudflarestorage.com", region_name="auto")
 ```
 
-Only files at exactly `dir_built/<blog_id>/<file>` with a suffix in `ALLOWED_PUBLIC_FILE_EXTS`, or named exactly `RAW_MD_FILENAME` (`index.md`, served as `text/markdown; charset=utf-8`), count; any other `.md` such as `_plan.md` is never uploaded; root-level files, nested dirs, and dotfiles are ignored. The key is `<prefix>/<blog_id>/<file>` (`prefix` stripped of `/`). Both raise `FileNotFoundError` / `NotADirectoryError` for a bad `dir_built`. `domain` only affects the URLs in logs and reports.
+Only files at exactly `dir_built/<blog_id>/<file>` with a suffix in `ALLOWED_PUBLIC_FILE_EXTS`, or named exactly `RAW_MD_FILENAME` (`index.md`, served as `text/markdown; charset=utf-8`), count; any other `.md` such as `_plan.md` is never uploaded; root-level files, nested dirs, and dotfiles are ignored; the one exception is the file at `dir_built/` + `MERMAID_VENDOR_PATH`, uploaded with `Cache-Control: public, max-age=31536000, immutable` (the build writes it when a page has a diagram). `delete_r2_orphans` never counts anything under `<prefix>/_vendor/` as an orphan. The key is `<prefix>/<blog_id>/<file>` (`prefix` stripped of `/`). Both raise `FileNotFoundError` / `NotADirectoryError` for a bad `dir_built`. `domain` only affects the URLs in logs and reports.
 
-### `publish_all_blogs(s3_client, bucket: str, prefix: str, domain: str, dir_built: Path | None = None, real_run: bool = False, verbose: bool = False, dir_blogs: Path | None = None) -> PublishReport`
+### `publish_all_blogs(s3_client, bucket: str, prefix: str, domain: str, dir_built: Path | None = None, real_run: bool = False, verbose: bool = False, dir_blogs: Path | None = None, workers: int = DEFAULT_PUBLISH_WORKERS, search_slug: str = "") -> PublishReport`
 
-One `ListObjectsV2` pass collects remote ETags; an object whose ETag equals the local MD5 is skipped, otherwise it is `create` (absent) or `update` (different). With `real_run=True`, uploads with `PutObject` plus `ContentType` and `ContentMD5`. **Never deletes.** Raises `ValueError` for a file over 5 MB (single-part upload keeps ETag equal to MD5). Given `dir_blogs`, first runs `check_build_is_fresh` and raises `StaleBuildError` on a stale build; `None` skips the check (the CLI always passes it).
+Three stages. One `ListObjectsV2` pass collects remote ETags; the local MD5s come from the build manifest (`BuildManifest.objects`, hashed by the build workers), so no local file is read, and the output must hold exactly the listed files or `StaleBuildError` is raised; without `dir_blogs` (no manifest), `workers` threads hash the files instead. The main thread then compares, in sorted key order: an object whose ETag equals the local MD5 is skipped, otherwise it is `create` (absent) or `update` (different). With `real_run=True`, `workers` threads upload with `PutObject` plus `ContentType` and `ContentMD5` (the digest from the hashing stage). Reports and log lines keep the sorted order whatever `workers` is. `DEFAULT_PUBLISH_WORKERS` is `16`. **Never deletes.** Raises `ValueError` for a file over 5 MB (single-part upload keeps ETag equal to MD5). Given `dir_blogs`, first runs `check_build_is_fresh` and raises `StaleBuildError` on a stale build; `None` skips the check (the CLI always passes it).
 
 ```python
 report = ub.publish_all_blogs(s3_client=s3_client, bucket="my-bucket", prefix="public-blogs", domain="blogs.example.com", dir_built=dir_built, real_run=True)
@@ -462,7 +478,9 @@ for u in report.uploaded:
     print(u.action, u.s3_url, u.content_type)
 ```
 
-### `delete_r2_orphans(s3_client, bucket: str, prefix: str, domain: str, dir_built: Path | None = None, real_run: bool = False, verbose: bool = False, dir_blogs: Path | None = None) -> DeleteReport`
+`mask_search_slug(text: str, search_slug: str) -> str` replaces the slug with `<search-page>`; publish uses it on every log line, the CLI on its JSON.
+
+### `delete_r2_orphans(s3_client, bucket: str, prefix: str, domain: str, dir_built: Path | None = None, real_run: bool = False, verbose: bool = False, dir_blogs: Path | None = None, search_slug: str = "") -> DeleteReport`
 
 Orphans are keys under `<prefix>/` on R2 with no local counterpart; `real_run=True` deletes them in batches of 1000. If `dir_built` has no `index.html` at all, raises `BuildArtifactsMissingError` instead of treating the whole bucket as orphans. Given `dir_blogs` it also raises `StaleBuildError` on a stale build, and `UnsafeDeleteError` when the manifest lists skipped pages or when an orphan's `blog_id` still appears in the raw text of a README that is not a draft. To take a post down, set `draft: true`, rebuild, then delete.
 
@@ -483,11 +501,11 @@ Report types (frozen dataclasses):
 from pathlib import Path
 import cookiecutter_pywf_unlisted_blog_demo.api as ub
 
-blogs, out = Path("blogs"), Path("tmp/blogs")
+blogs, out = Path("blogs"), Path("tmp/build/blogs")
 ub.repair_blog_ids(dir_blogs=blogs, real_run=True)          # InvalidBlogIdError / DuplicateBlogIdError: fix by hand
 ub.update_all_subgroups(domain=domain, prefix=prefix, dir_blogs=blogs, real_run=True)
 # check: collect_doc_problems + collect_date_problems on every doc (what `ulblog check` does)
-ub.build_all_blogs(domain=domain, prefix=prefix, dir_blogs=blogs, dir_built=out, real_run=True)  # also writes tmp/blogs-manifest.json
+ub.build_all_blogs(domain=domain, prefix=prefix, dir_blogs=blogs, dir_built=out, real_run=True)  # also writes tmp/build/blogs-manifest.json
 ub.publish_all_blogs(s3_client=s3_client, bucket=bucket, prefix=prefix, domain=domain, dir_built=out, dir_blogs=blogs, real_run=True)
 ub.delete_r2_orphans(s3_client=s3_client, bucket=bucket, prefix=prefix, domain=domain, dir_built=out, dir_blogs=blogs)  # dry-run: review report.orphans first
 ```

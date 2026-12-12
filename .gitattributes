@@ -15,3 +15,6 @@
 *.PDF	 diff=astextplain
 *.rtf	 diff=astextplain
 *.RTF	 diff=astextplain
+
+# Vendored third-party bundle: keep it out of diffs and language stats.
+cookiecutter_pywf_unlisted_blog_demo/static/mermaid.min.js -diff linguist-vendored
