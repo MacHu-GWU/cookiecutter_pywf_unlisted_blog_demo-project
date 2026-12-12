@@ -1,0 +1,5 @@
+m71_r2
+======
+
+.. automodule:: cookiecutter_pywf_unlisted_blog_demo.m71_r2
+    :members:

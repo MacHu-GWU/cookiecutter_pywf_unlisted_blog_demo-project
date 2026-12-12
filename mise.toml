@@ -21,7 +21,7 @@ ULBLOG_R2_PREFIX_NAME = "blogs"
 ULBLOG_R2_ACCESS_KEY = "{{ exec(command='uvx --from home-secret-toml hst get cloudflare.accounts.sh.secrets.read_and_write_all_r2_bucket.creds.access_key 2>/dev/null || true') }}"
 ULBLOG_R2_SECRET_KEY = "{{ exec(command='uvx --from home-secret-toml hst get cloudflare.accounts.sh.secrets.read_and_write_all_r2_bucket.creds.secret_key 2>/dev/null || true') }}"
 ULBLOG_R2_ENDPOINT = "{{ exec(command='uvx --from home-secret-toml hst get cloudflare.accounts.sh.secrets.read_and_write_all_r2_bucket.creds.endpoint 2>/dev/null || true') }}"
-# Optional: the private full-text search page (search_page.py). Never put the slug here:
+# Optional: the private search page (titles, descriptions, folder names; no bodies). Never put the slug here:
 # run `.venv/bin/ulblog new-search-slug` and add ULBLOG_SEARCH_SLUG = "<slug>" under [env]
 # in the git-ignored mise.local.toml. Unset means no search page.
 # ULBLOG_GITHUB_REPO_URL = "https://github.com/<owner>/<repo>"  # source links on that page

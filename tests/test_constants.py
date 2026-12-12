@@ -1,15 +1,5 @@
 # -*- coding: utf-8 -*-
 
-from cookiecutter_pywf_unlisted_blog_demo.constants import BLOG_ID_CHARSET
-from cookiecutter_pywf_unlisted_blog_demo.constants import BLOG_ID_LENGTH
-from cookiecutter_pywf_unlisted_blog_demo.constants import ALLOWED_PUBLIC_FILE_EXTS
-from cookiecutter_pywf_unlisted_blog_demo.constants import COPYABLE_SOURCE_EXTS
-from cookiecutter_pywf_unlisted_blog_demo.constants import EnvVarNameEnum
-from cookiecutter_pywf_unlisted_blog_demo.constants import RAW_MD_FILENAME
-from cookiecutter_pywf_unlisted_blog_demo.constants import INDEX_HTML_FILENAME
-from cookiecutter_pywf_unlisted_blog_demo.constants import MERMAID_VENDOR_PATH
-from cookiecutter_pywf_unlisted_blog_demo.constants import MERMAID_VERSION
-from cookiecutter_pywf_unlisted_blog_demo.constants import VENDOR_DIRNAME
 from cookiecutter_pywf_unlisted_blog_demo.constants import AI_READER_BASE_URL
 from cookiecutter_pywf_unlisted_blog_demo.constants import (
     AI_READER_BLOG_PROMPT_TEMPLATE,
@@ -17,12 +7,22 @@ from cookiecutter_pywf_unlisted_blog_demo.constants import (
 from cookiecutter_pywf_unlisted_blog_demo.constants import (
     AI_READER_SUBGROUP_PROMPT_TEMPLATE,
 )
+from cookiecutter_pywf_unlisted_blog_demo.constants import ALLOWED_PUBLIC_FILE_EXTS
+from cookiecutter_pywf_unlisted_blog_demo.constants import BLOG_ID_CHARSET
+from cookiecutter_pywf_unlisted_blog_demo.constants import BLOG_ID_LENGTH
+from cookiecutter_pywf_unlisted_blog_demo.constants import COPYABLE_SOURCE_EXTS
+from cookiecutter_pywf_unlisted_blog_demo.constants import EnvVarNameEnum
+from cookiecutter_pywf_unlisted_blog_demo.constants import INDEX_HTML_FILENAME
+from cookiecutter_pywf_unlisted_blog_demo.constants import MERMAID_VENDOR_PATH
+from cookiecutter_pywf_unlisted_blog_demo.constants import MERMAID_VERSION
+from cookiecutter_pywf_unlisted_blog_demo.constants import RAW_MD_FILENAME
+from cookiecutter_pywf_unlisted_blog_demo.constants import VENDOR_DIRNAME
 
 import math
 import tomllib
 
 from cookiecutter_pywf_unlisted_blog_demo.paths import path_enum
-from cookiecutter_pywf_unlisted_blog_demo.utils import is_valid_blog_id
+from cookiecutter_pywf_unlisted_blog_demo.m12_ids import is_valid_blog_id
 
 
 def test_blog_id_charset_drops_confusable_characters():

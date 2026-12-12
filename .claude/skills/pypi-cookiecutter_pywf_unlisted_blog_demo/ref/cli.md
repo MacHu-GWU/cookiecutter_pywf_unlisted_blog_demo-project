@@ -10,7 +10,7 @@ Entry point: `ulblog = "cookiecutter_pywf_unlisted_blog_demo.cli:main"`, a pytho
 - **Output:** single values print one line. Batch commands print a JSON report on stdout (`--print-json`, default `True`) and progress logs on stderr (`--verbose`, default `False`), so `ulblog build 2>/dev/null | jq` works.
 - **Config:** `--domain`, `--prefix`, `--bucket` override `Config.load()`, which reads `ULBLOG_R2_DOMAIN_NAME`, `ULBLOG_R2_PREFIX_NAME`, `ULBLOG_R2_BUCKET_NAME`. The R2 credentials come only from `ULBLOG_R2_ACCESS_KEY`, `ULBLOG_R2_SECRET_KEY`, `ULBLOG_R2_ENDPOINT`; there are no credential flags. In this repo the variables are set by `mise.toml`, so run through `mise run` or `mise exec --`. A missing value exits `1` and names the variable. The `--dir-blogs` and `--dir-built` defaults are `<repo>/blogs` and `<repo>/tmp/build/blogs`.
 - **Links are computed:** `update-subgroup`, `build`, and `build-blog-url` need domain and prefix (flag or env); `init`, `repair-blog-ids`, `check`, `list`, `log` do not.
-- **Exit codes:** `0` success; `1` an error (printed as `{"error": ..., "message": ...}` JSON) or a failed `check`; `2` a refusal before any write: an INVALID or duplicate `blog_id` (`repair-blog-ids`), a stale build (`publish`, `delete-orphans`), or missing build artifacts, a build that skipped pages, or an orphan still named in a non-draft README (`delete-orphans`). Refusals print a 🚨 message on stderr.
+- **Exit codes:** `0` success; `1` an error (printed as `{"error": ..., "message": ...}` JSON) or a failed `check`; `2` a refusal before any write: an INVALID or duplicate `blog_id` (`repair-blog-ids`), a stale build or files added to or removed from `tmp/build/blogs/` after the build (`publish`, `delete-orphans`), or missing build artifacts, a build that skipped pages, or an orphan still named in a non-draft README (`delete-orphans`). Refusals print a 🚨 message on stderr.
 
 ## Command tree
 
@@ -30,7 +30,7 @@ ulblog
 
 ## `list groups | subgroups | blogs`
 
-Print the tree under `blogs/` as `<folder> | <H1>` lines (invalid READMEs included).
+Print the tree under `blogs/` as `<folder> | <H1>` lines (invalid READMEs included; a missing H1 prints `None`). `list groups` prints the H1 value like the other two (it used to print the field's repr; fixed with the module split).
 
 | Flag | Type | Default |
 | :--- | :--- | :--- |
@@ -45,7 +45,7 @@ sample-group | 示例分组
 
 ## `check groups | subgroups | blogs`
 
-Validate every README at that level. Prints each failing path with its problems (such as `metadata.description: INVALID — empty description`, or `prop.body: INVALID — hand-written AI reader link in the body; the build adds it, remove it`), then a summary; exits `1` if any fail. `check subgroups` and `check blogs` also report date errors: `updated_at` earlier than `created_at`, or a date in the future. `check blogs` then compares each blog README with git `HEAD` and prints `⚠️  body changed since git HEAD but updated_at did not: <path>` for a post whose body changed while `updated_at` did not; this is a warning only and does not change the exit code (nothing is printed outside a git work tree). Drafts are checked like any post.
+Validate every README at that level (`check_groups` / `check_subgroups` / `check_blogs` in `m41_check.py`; the CLI only prints their `DocCheck`s). Prints each failing path with its problems (such as `metadata.description: INVALID — empty description`, or `prop.body: INVALID — hand-written AI reader link in the body; the build adds it, remove it`), then a summary; exits `1` if any fail. `check subgroups` and `check blogs` also report date errors: `updated_at` earlier than `created_at`, or a date in the future. `check blogs` then compares each blog README with git `HEAD` and prints `⚠️  body changed since git HEAD but updated_at did not: <path>` for a post whose body changed while `updated_at` did not; this is a warning only and does not change the exit code (nothing is printed outside a git work tree). Drafts are checked like any post.
 
 | Flag | Type | Default |
 | :--- | :--- | :--- |
@@ -195,7 +195,7 @@ $ ulblog build --real-run --workers=1
 
 ## `publish`
 
-Sync `tmp/build/blogs/` to `s3://<bucket>/<prefix>/` on R2: every `<blog_id>/` file with an allowed suffix, plus `index.md` (`text/markdown; charset=utf-8`). Upload only, never deletes; objects whose ETag equals the local MD5 are skipped. **Contacts R2 even in dry-run** (it lists remote objects), so it needs real credentials. Missing config exits `1` and names the variables. Refuses with exit `2` (`🚨 REFUSED TO PUBLISH`) when the build is stale: no manifest, another domain or prefix than the current config, or a README or asset under `--dir-blogs` changed since the build. Rebuild with `build --real-run`, then retry.
+Sync `tmp/build/blogs/` to `s3://<bucket>/<prefix>/` on R2: every `<blog_id>/` file with an allowed suffix, plus `index.md` (`text/markdown; charset=utf-8`). Upload only, never deletes; objects whose ETag equals the local MD5 are skipped. **Contacts R2 even in dry-run** (it lists remote objects), so it needs real credentials. Missing config exits `1` and names the variables. Refuses with exit `2` (`🚨 REFUSED TO PUBLISH`) when the build is stale: no manifest, another domain or prefix than the current config, or a README or asset under `--dir-blogs` changed since the build. It also refuses when files were added to or removed from `tmp/build/blogs/` after the build (the output must hold exactly the files the manifest lists). Rebuild with `build --real-run`, then retry.
 
 | Arg / flag | Type | Default |
 | :--- | :--- | :--- |
@@ -217,7 +217,7 @@ $ mise exec -- ulblog publish --verbose --print-json=False
 
 ## `delete-orphans`
 
-List (dry-run) or delete (`--real-run`) objects under `<prefix>/` on R2 that no longer exist in `tmp/build/blogs/`. Refuses with exit `2` (`🚨🚨🚨 REFUSED TO DELETE 🚨🚨🚨`) if the build is stale (same rule as `publish`), if `tmp/build/blogs/` has no `index.html` (an empty build would mark the whole bucket as orphans), if the last build skipped pages with a bad `blog_id` (their live objects would look like orphans), or if an orphan's `blog_id` still appears in the raw text of a README that is not a draft. To take a post down, set `draft: true`, rebuild, then delete. Same arguments and flags as `publish`, including `--dir-blogs`. Contacts R2 even in dry-run.
+List (dry-run) or delete (`--real-run`) objects under `<prefix>/` on R2 that no longer exist in `tmp/build/blogs/`. Refuses with exit `2` (`🚨🚨🚨 REFUSED TO DELETE 🚨🚨🚨`) if the build is stale or files were added to or removed from `tmp/build/blogs/` after the build (same rules as `publish`; the output check is new with the module split, because a file removed after the build would make its live object look like an orphan), if `tmp/build/blogs/` has no `index.html` (an empty build would mark the whole bucket as orphans), if the last build skipped pages with a bad `blog_id` (their live objects would look like orphans), or if an orphan's `blog_id` still appears in the raw text of a README that is not a draft. To take a post down, set `draft: true`, rebuild, then delete. Same arguments and flags as `publish`, including `--dir-blogs`, except `--workers`. Contacts R2 even in dry-run.
 
 JSON: `{"bucket", "prefix", "real_run", "orphans": [key, ...], "deleted": [key, ...]}`.
 

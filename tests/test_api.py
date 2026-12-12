@@ -2,9 +2,39 @@
 
 from cookiecutter_pywf_unlisted_blog_demo import api
 
+import ast
+import re
+from pathlib import Path
+
 
 def test():
     _ = api
+    _ = api.README_FILENAME
+    _ = api.DEFAULT_SITE_TITLE
+    _ = api.DEFAULT_AUTHOR
+    _ = api.valid_field
+    _ = api.find_duplicates
+    _ = api.INVALID_SEARCH_SLUG_MESSAGE
+    _ = api.key_to_url
+    _ = api.github_source_url
+    _ = api.md5_of_bytes
+    _ = api.normalize_str_list
+    _ = api.FRONTMATTER_SEARCH_LIMIT
+    _ = api.find_frontmatter_close
+    _ = api.replace_subgroup_toc
+    _ = api.replace_blog_id
+    _ = api.iter_page_readmes
+    _ = api.DocCheck
+    _ = api.check_groups
+    _ = api.check_subgroups
+    _ = api.check_blogs
+    _ = api.build_toc_articles
+    _ = api.make_page_spec
+    _ = api.IMMUTABLE_CACHE_CONTROL
+    _ = api.guess_content_type
+    _ = api.list_remote_etags
+    _ = api.put_object_with_md5
+    _ = api.delete_keys
     _ = api.BLOG_ID_CHARSET
     _ = api.BLOG_ID_LENGTH
     _ = api.ALLOWED_PUBLIC_FILE_EXTS
@@ -12,7 +42,6 @@ def test():
     _ = api.PUBLIC_HTML_SUFFIX
     _ = api.INDEX_PAGE_TOC_HEADING
     _ = api.FRONTMATTER_DELIMITER
-    _ = api.LINK_FORMAT
     _ = api.TOC_ENTRY_FORMAT
     _ = api.INDEX_HTML_FILENAME
     _ = api.RAW_MD_FILENAME
@@ -56,7 +85,6 @@ def test():
     _ = api.is_valid_group_dir
     _ = api.is_valid_blog_folder_name
     _ = api.is_valid_blog_dir
-    _ = api.is_valid_h1
     _ = api.all_doc_field_valid
     _ = api.Group
     _ = api.ListGroupResult
@@ -152,6 +180,34 @@ def test():
     _ = api.write_search_page
     _ = api.publish_all_blogs
     _ = api.delete_r2_orphans
+
+
+def test_module_layering():
+    """
+    Each numbered module ``mXY_*`` imports only lower-numbered modules and the
+    infrastructure modules (constants, paths, logger); only cli and api read
+    config. The file order is the dependency order.
+    """
+    pkg = Path(api.__file__).parent
+    numbered = re.compile(r"m(\d\d)_")
+    allowed_infra = {"constants", "paths", "logger"}
+    numbers = []
+    for path in sorted(pkg.glob("*.py")):
+        me = numbered.match(path.stem)
+        if me is None:
+            continue
+        numbers.append(me.group(1))
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if not (isinstance(node, ast.ImportFrom) and node.level == 1):
+                continue
+            dep = node.module or ""
+            m = numbered.match(dep)
+            if m is None:
+                assert dep in allowed_infra, (path.stem, dep)
+            else:
+                assert m.group(1) < me.group(1), (path.stem, dep)
+    assert len(numbers) == len(set(numbers))
 
 
 if __name__ == "__main__":

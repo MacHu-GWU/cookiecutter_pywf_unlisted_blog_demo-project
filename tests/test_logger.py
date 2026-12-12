@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 
-from cookiecutter_pywf_unlisted_blog_demo.logger import RULER_LENGTH
 from cookiecutter_pywf_unlisted_blog_demo.logger import BlogLogger
+from cookiecutter_pywf_unlisted_blog_demo.logger import RULER_LENGTH
 
 
 def test_info_goes_to_stderr(capsys):

@@ -35,36 +35,41 @@ import fire
 from botocore.exceptions import ClientError
 
 from . import api
-from .build_manifest import StaleBuildError
-from .builder import build_all_blogs
+from .constants import DEFAULT_AUTHOR
+from .constants import SEARCH_SLUG_LENGTH
+from .paths import path_enum
 from .config import Config
 from .config import ConfigError
-from .defaults import resolve_blog_path
-from .defaults import resolve_group_path
-from .defaults import resolve_subgroup_path
-from .freshness import collect_date_problems
-from .freshness import find_stale_updated_at
-from .init import init_blog as _init_blog
-from .init import init_group as _init_group
-from .init import init_subgroup as _init_subgroup
-from .models import BlogDoc
-from .models import Link
-from .parser import parse_blog
-from .paths import path_enum
-from .publisher import BuildArtifactsMissingError
-from .publisher import DEFAULT_PUBLISH_WORKERS
-from .publisher import UnsafeDeleteError
-from .publisher import delete_r2_orphans
-from .publisher import mask_search_slug
-from .publisher import publish_all_blogs
-from .repair import DuplicateBlogIdError
-from .repair import InvalidBlogIdError
-from .repair import repair_blog_ids as _repair_blog_ids
-from .search_page import SEARCH_SLUG_LENGTH
-from .update_subgroup import update_all_subgroups
-from .utils import build_blog_url
-from .utils import is_valid_blog_id
-from .utils import new_blog_id
+from .m11_models import BlogDoc
+from .m11_models import Link
+from .m12_ids import is_valid_blog_id
+from .m12_ids import mask_search_slug
+from .m12_ids import new_blog_id
+from .m13_urls import build_blog_url
+from .m15_cli_args import normalize_str_list
+from .m15_cli_args import resolve_blog_path
+from .m15_cli_args import resolve_group_path
+from .m15_cli_args import resolve_subgroup_path
+from .m23_parser import parse_blog
+from .m41_check import check_blogs
+from .m41_check import check_groups
+from .m41_check import check_subgroups
+from .m41_check import DocCheck
+from .m42_git_freshness import find_stale_updated_at
+from .m61_build_manifest import StaleBuildError
+from .m62_init import init_blog as _init_blog
+from .m62_init import init_group as _init_group
+from .m62_init import init_subgroup as _init_subgroup
+from .m63_repair import DuplicateBlogIdError
+from .m63_repair import InvalidBlogIdError
+from .m63_repair import repair_blog_ids as _repair_blog_ids
+from .m64_update_subgroup import update_all_subgroups
+from .m67_builder import build_all_blogs
+from .m72_publisher import BuildArtifactsMissingError
+from .m72_publisher import DEFAULT_PUBLISH_WORKERS
+from .m72_publisher import delete_r2_orphans
+from .m72_publisher import publish_all_blogs
+from .m72_publisher import UnsafeDeleteError
 
 
 def _print_json(value: dict, search_slug: str = "") -> None:
@@ -72,26 +77,6 @@ def _print_json(value: dict, search_slug: str = "") -> None:
     print(
         mask_search_slug(json.dumps(value, indent=4, ensure_ascii=False), search_slug)
     )
-
-
-def _normalize_str_list(value: str | list | tuple | None) -> list[str] | None:
-    """Normalize a multi-value argument from fire to ``list[str] | None``.
-
-    **Why:** fire gives the same argument in three shapes: ``--x a`` is a str,
-    ``--x a,b`` is a tuple (fire runs literal_eval), ``--x '["a","b"]'`` is a list.
-    Callers only want a list, so the normalization lives at the CLI boundary.
-
-    An empty string / empty list counts as "not given" and returns None (= no
-    filter), so ``--subgroups ""`` is not read as "update nothing".
-    """
-    if value is None:
-        return None
-    if isinstance(value, (list, tuple)):
-        items = [str(v).strip() for v in value]
-    else:
-        items = [part.strip() for part in str(value).split(",")]
-    items = [i for i in items if i]
-    return items or None
 
 
 def _load_config(**overrides: str | None) -> Config:
@@ -240,22 +225,22 @@ class ListCli:
 class CheckCli:
     """Validate README.md files."""
 
+    @staticmethod
+    def _report(failed: list[DocCheck]) -> None:
+        for item in failed:
+            print(f"- [{item.index}] {item.path}")
+            for p in item.problems:
+                print(f"       {p}")
+
     def groups(self, dir_blogs: str | None = None) -> None:
         """Check that the README.md of every Group is valid."""
         result = api.list_groups(
             dir_blogs=Path(dir_blogs) if dir_blogs else None,
             valid_only=False,
         )
-        errors = 0
-        for i, group in enumerate(result.groups, 1):
-            if api.all_doc_field_valid(group.doc):
-                continue
-            errors += 1
-            problems = api.collect_doc_problems(group.doc)
-            print(f"- [{i}] {group.path}")
-            for p in problems:
-                print(f"       {p}")
-        _print_check_summary("group", len(result.groups), errors)
+        failed = check_groups(result)
+        self._report(failed)
+        _print_check_summary("group", len(result.groups), len(failed))
 
     def subgroups(self, dir_blogs: str | None = None) -> None:
         """Check that the README.md of every SubGroup is valid."""
@@ -263,19 +248,10 @@ class CheckCli:
             dir_blogs=Path(dir_blogs) if dir_blogs else None,
             valid_only=False,
         )
-        errors = 0
-        total = 0
-        for group, subgroup in result.flatten():
-            total += 1
-            problems = api.collect_doc_problems(subgroup.doc)
-            problems += collect_date_problems(subgroup.doc.metadata)
-            if not problems:
-                continue
-            errors += 1
-            print(f"- [{total}] {subgroup.path}")
-            for p in problems:
-                print(f"       {p}")
-        _print_check_summary("subgroup", total, errors)
+        total = len(result.flatten())
+        failed = check_subgroups(result)
+        self._report(failed)
+        _print_check_summary("subgroup", total, len(failed))
 
     def blogs(self, dir_blogs: str | None = None) -> None:
         """
@@ -285,21 +261,12 @@ class CheckCli:
         """
         path_blogs = Path(dir_blogs) if dir_blogs else path_enum.dir_blogs
         result = api.list_blogs(dir_blogs=path_blogs, valid_only=False)
-        errors = 0
-        total = 0
-        for group, subgroup, blog in result.flatten():
-            total += 1
-            problems = api.collect_doc_problems(blog.doc)
-            problems += collect_date_problems(blog.doc.metadata)
-            if not problems:
-                continue
-            errors += 1
-            print(f"- [{total}] {blog.path}")
-            for p in problems:
-                print(f"       {p}")
+        total = len(result.flatten())
+        failed = check_blogs(result)
+        self._report(failed)
         for path in find_stale_updated_at(path_blogs):
             print(f"⚠️  body changed since git HEAD but updated_at did not: {path}")
-        _print_check_summary("blog", total, errors)
+        _print_check_summary("blog", total, len(failed))
 
 
 # ============================================================================
@@ -350,7 +317,7 @@ class InitCli:
     def blog(
         self,
         path: str,
-        author: str = "UbdemoAuthor",
+        author: str = DEFAULT_AUTHOR,
         description: str = "",
     ) -> None:
         """
@@ -524,7 +491,7 @@ class Cli:
             domain=config.r2_domain_name,
             prefix=config.r2_prefix_name,
             dir_blogs=Path(dir_blogs) if dir_blogs else None,
-            subgroups=_normalize_str_list(subgroups),
+            subgroups=normalize_str_list(subgroups),
             real_run=real_run,
             verbose=verbose,
         )
@@ -652,12 +619,14 @@ class Cli:
 
         Uploads only, never deletes; orphans are handled by ``delete-orphans``.
         Refuses (exit 2) when the build is stale: made from other sources, or
-        with another domain or prefix (see :mod:`.build_manifest`). Local
-        files are hashed, and changed ones uploaded, by a thread pool.
+        with another domain, prefix or search slug, or files were added to or
+        removed from the output (see :mod:`.m61_build_manifest`). Compares the
+        MD5s the build recorded against R2, and uploads the changed files with
+        a thread pool.
 
         :param domain: Public domain (to show full URLs in logs and the JSON report).
         :param verbose: If True, print one line per object to stderr.
-        :param workers: Threads for hashing and uploading (16 by default).
+        :param workers: Upload threads (16 by default).
         :param print_json: If True (the default), print the final result JSON to stdout.
         """
         config = _load_config(

@@ -1,6 +1,6 @@
 ---
 name: ulblog-init-sg
-description: "为指定的博客 subgroup 目录生成极简的 /ulblog-sg-<subgroup> 上下文指针 skill（写到 .claude/skills/ulblog-sg-<subgroup>/SKILL.md）。生成的 skill 只负责加载 /ulblog-blog-standard 与 /ulblog-write-blog 并把上下文锁定到该 subgroup 目录，不含任何具体业务内容。当用户调用 /ulblog-init-sg <subgroup路径或名字> 或说「给这个 subgroup 建个专属 skill」时使用。"
+description: "为指定的博客 subgroup 目录生成极简的 /ulblog-sg-<subgroup> 上下文指针 skill（写到 .claude/skills/ulblog-sg-<subgroup>/SKILL.md）。生成的 skill 只负责加载 /ulblog-base 与 /ulblog-write-blog 并把上下文锁定到该 subgroup 目录，不含任何具体业务内容。当用户调用 /ulblog-init-sg <subgroup路径或名字> 或说「给这个 subgroup 建个专属 skill」时使用。"
 argument-hint: "<blogs/<group>/<subgroup> 或 <group>/<subgroup> 或 <subgroup>>"
 allowed-tools:
   - Read
@@ -16,10 +16,10 @@ allowed-tools:
 
 接收一个 subgroup 目录路径或名称，在 `.claude/skills/ulblog-sg-<subgroup>/SKILL.md` 生成零业务内容的指针 skill。只生成这一个文件，不做别的目录镜像。
 
-前置加载 `/ulblog-blog-standard`，并读：
+先读 [../ulblog-base/SKILL.md](../ulblog-base/SKILL.md)，并读：
 
-- [08-subgroup-writer.md](../ulblog-blog-standard/references/08-subgroup-writer.md)：**必读**，上下文契约与纯目录指针原则
-- [01-repository-layout.md](../ulblog-blog-standard/references/01-repository-layout.md)：确认 `blogs/<group>/<subgroup>` 结构与命名
+- [../ulblog-base/references/10-subgroup-writer.md](../ulblog-base/references/10-subgroup-writer.md)：**必读**，上下文契约与纯目录指针原则
+- [../ulblog-base/references/02-repository-layout.md](../ulblog-base/references/02-repository-layout.md)：确认 `blogs/<group>/<subgroup>` 结构与命名
 
 目标：`$ARGUMENTS`。没给参数就先跑 `.venv/bin/ulblog list subgroups` 列出可用 subgroup 让用户选，不要猜。
 
@@ -48,7 +48,7 @@ allowed-tools:
 ````markdown
 ---
 name: ulblog-sg-<subgroup>
-description: "在 blogs/<group>/<subgroup> 系列上下文中撰写或修改博文。自动加载 /ulblog-blog-standard 与 /ulblog-write-blog，并将该 subgroup 下的规划文件与全部已有博文纳入上下文。"
+description: "在 blogs/<group>/<subgroup> 系列上下文中撰写或修改博文。自动加载 /ulblog-base 与 /ulblog-write-blog，并将该 subgroup 下的规划文件与全部已有博文纳入上下文。"
 argument-hint: "[本篇主题、序号或写作要求]"
 allowed-tools:
   - Read
@@ -69,12 +69,12 @@ allowed-tools:
 
 # Subgroup 系列写作上下文：`blogs/<group>/<subgroup>`
 
-**前置加载 `/ulblog-blog-standard` 和 `/ulblog-write-blog`。本文只将工作目录锁定为 `blogs/<group>/<subgroup>`，不含任何系列业务内容。**
+**前置加载 `/ulblog-base` 和 `/ulblog-write-blog`。本文只将工作目录锁定为 `blogs/<group>/<subgroup>`，不含任何系列业务内容。**
 
 必读：
 
 - [../ulblog-write-blog/SKILL.md](../ulblog-write-blog/SKILL.md)：写作主流程（跳过「1. 定分类」；把「2. 取已有博文作上下文」换成全量读取本 subgroup 目录）
-- [../ulblog-blog-standard/references/08-subgroup-writer.md](../ulblog-blog-standard/references/08-subgroup-writer.md)：本目录的上下文加载契约（读 `_plan.md`、`README.md` 与同系列全部已有博文）
+- [../ulblog-base/references/10-subgroup-writer.md](../ulblog-base/references/10-subgroup-writer.md)：本目录的上下文加载契约（读 `_plan.md`、`README.md` 与同系列全部已有博文）
 
 **固定上下文目录**：`blogs/<group>/<subgroup>`
 

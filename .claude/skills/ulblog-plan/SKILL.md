@@ -1,6 +1,6 @@
 ---
 name: ulblog-plan
-description: 规划一个博客系列。在 blogs/<group>/<subgroup>/ 下建目录、写 _plan.md 系列规划文件和 SubGroup 索引页。当用户要开一个新系列、给已有系列补规划、或重新排篇目时使用。触发词例如「开一个新系列」「规划一下这个系列写什么」「这个 subgroup 要写哪些篇」。
+description: "规划一个博客系列。在 blogs/<group>/<subgroup>/ 下建目录、写 _plan.md 系列规划文件和 SubGroup 索引页。当用户要开一个新系列、给已有系列补规划、或重新排篇目时使用。触发词例如「开一个新系列」「规划一下这个系列写什么」「这个 subgroup 要写哪些篇」。"
 argument-hint: "[系列主题，或 <group>/<subgroup> 路径]"
 allowed-tools:
   - Read
@@ -18,7 +18,13 @@ allowed-tools:
 
 # 规划一个博客系列
 
-**前置加载：** 先加载 `/ulblog-blog-standard`，重点读 [07-series-plan.md](../ulblog-blog-standard/references/07-series-plan.md)（产物的形状）和 [01-repository-layout.md](../ulblog-blog-standard/references/01-repository-layout.md)（目录与命名）。**本文只讲流程，判据回 ulblog-blog-standard。**
+先读 [../ulblog-base/SKILL.md](../ulblog-base/SKILL.md)，然后读：
+
+- [../ulblog-base/references/09-series-plan.md](../ulblog-base/references/09-series-plan.md)：产物的形状，系列类型与读者水位的判据。
+- [../ulblog-base/references/02-repository-layout.md](../ulblog-base/references/02-repository-layout.md)：目录与命名、每个 subgroup 的篇数。
+- [../ulblog-base/references/04-heading.md](../ulblog-base/references/04-heading.md)：篇目的 H1 在规划阶段就要合规。
+
+**本文只讲流程，判据回 ulblog-base。**
 
 目标：`$ARGUMENTS`。没给就先问用户想做哪个系列，不要猜。
 
@@ -63,7 +69,7 @@ allowed-tools:
 
 1. **一句话定位**：这个系列在回答读者的哪个问题。
 2. **读者**：具体人群加上他们的处境，读完能干什么。
-3. **系列类型**：罗列型 / 递进型 / 混合型，判据是 [09-series-revision.md](../ulblog-blog-standard/references/09-series-revision.md) 1.1。
+3. **系列类型**：罗列型 / 递进型 / 混合型，判据是 `09-series-plan` 5.1。
 4. **排序判据**：由易到难 / 由高频到低频 / 概念依赖，**选一条并贯彻**。
 
 **类型和排序判据不能留空。** 它们是后面所有判断的尺子，也是统稿时的基准。
@@ -89,11 +95,11 @@ allowed-tools:
 
 三条硬约束：
 
-- **篇数控制在 10 篇以内。** 要超必须有理由，写进「刻意偏离」。见 [01-repository-layout.md](../ulblog-blog-standard/references/01-repository-layout.md) 第 3 节。
-- **H1 现在就要合规**（只允许逗号和冒号），见 [03-heading.md](../ulblog-blog-standard/references/03-heading.md)。
+- **篇数控制在 10 篇以内。** 要超必须有理由，写进「刻意偏离」。见 `02-repository-layout` 第 3 节。
+- **H1 现在就要合规**（只允许逗号和冒号），见 `04-heading` 第 1 节。
 - **把所有 `description` 竖着读一遍**，查重复和断层。
 
-总览表定稿后写分篇规划，**不必一次写满**。「讲述顺序」写逻辑不写骨架，颗粒度见 [07-series-plan.md](../ulblog-blog-standard/references/07-series-plan.md) 第 4 节。
+总览表定稿后写分篇规划，**不必一次写满**。「讲述顺序」写逻辑不写骨架，颗粒度见 `09-series-plan` 第 4 节。
 
 ---
 
@@ -105,7 +111,7 @@ Group README 不存在时（这个 group 的第一个系列）先建：
 .venv/bin/ulblog init group blogs/<group>
 ```
 
-**Group README 不要索引下级 subgroup**，理由见 [01-repository-layout.md](../ulblog-blog-standard/references/01-repository-layout.md) 第 2 节。
+**Group README 不要索引下级 subgroup**，理由见 `02-repository-layout` 第 2 节。
 
 再建 subgroup（已存在就跳过）：
 
@@ -117,7 +123,7 @@ Group README 不存在时（这个 group 的第一个系列）先建：
 
 然后：
 
-- 写 `blogs/<group>/<subgroup>/_plan.md`，模板照抄 [07-series-plan.md](../ulblog-blog-standard/references/07-series-plan.md) 第 3 节。它是 git-ignored 的本地文件。
+- 写 `blogs/<group>/<subgroup>/_plan.md`，模板照抄 `09-series-plan` 第 3 节。它是 git-ignored 的本地文件。
 - 补 SubGroup README：H1 改成系列名；front matter 的 `description` 没在 init 时给的话现在填上（不能留 `""`）；正文拿 H2 #1 的定位改写成给读者看的介绍（**不要直接复制**）。不要手写「让 AI 带你读完这个系列」之类的引导或链接，构建会在页面上加 AI 伴读。`## 文章目录` 留着让工具填，保持最后一个 section。
 
 ---

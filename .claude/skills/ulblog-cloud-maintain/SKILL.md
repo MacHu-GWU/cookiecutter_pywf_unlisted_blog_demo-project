@@ -1,15 +1,27 @@
 ---
 name: ulblog-cloud-maintain
-description: 博客构建与发布维护助手。交互式引导用户完成 build（repair、update-subgroup、check、build）、deploy、delete-orphans：agent 先跑 dry-run 给用户看报告；本地 real-run 经用户同意后由 agent 跑，写 R2 的 real-run 一律只打印命令，由用户自己执行。
-disable-model-invocation: true
-allowed-tools: Read, Bash(mise run ulblog-build), Bash(mise run ulblog-build-real-run), Bash(mise run ulblog-deploy), Bash(mise run ulblog-delete-orphans), Bash(mise run ulblog-check-*), Bash(.venv/bin/ulblog repair-blog-ids*), Bash(mise exec -- .venv/bin/ulblog update-subgroup*), Bash(mise exec -- .venv/bin/ulblog build*)
+description: "博客构建与发布维护助手。交互式带用户完成本地构建、部署到 R2、清理 R2 孤儿、轮换私人搜索页 slug：agent 先跑 dry-run 给用户看报告，本地构建由 agent 跑，写 R2 的 real-run 一律只打印命令、由用户自己执行。当用户说发布、上线、部署、清理孤儿、下线一篇、换搜索页地址时使用。"
+allowed-tools:
+  - Read
+  - Skill
+  - Bash(mise run ulblog-build)
+  - Bash(mise run ulblog-build-real-run)
+  - Bash(mise run ulblog-deploy)
+  - Bash(mise run ulblog-delete-orphans)
+  - Bash(mise run ulblog-check-*)
 ---
 
 # 博客构建与发布维护助手
 
-**前置加载：** 先加载 `/ulblog-cli`。配置、构建、部署与清理孤儿的规则见 `ulblog-blog-standard` 的 [13-publishing-to-r2.md](../ulblog-blog-standard/references/13-publishing-to-r2.md)。
+用户可能忘了具体要跑什么命令，你的职责是帮他们安全地走完。
 
-用户可能忘了具体要跑什么命令，你的职责是帮他们安全地完成。
+先读 [../ulblog-base/SKILL.md](../ulblog-base/SKILL.md)，然后：
+
+- [../ulblog-base/references/01-pipeline.md](../ulblog-base/references/01-pipeline.md)：流水线、构建清单与每一条拒绝条件、agent 能跑什么（第 7 节）。
+- [../ulblog-base/references/13-r2-operations.md](../ulblog-base/references/13-r2-operations.md)：一次性配置、上传与汇总格式、清理孤儿、搜索页。
+- 要查某个命令的 flag 或 JSON 字段时，读 [../ulblog-base/references/14-cli-reference.md](../ulblog-base/references/14-cli-reference.md)。
+
+**规则全在那几份 reference 里，本文只讲怎么带用户走。**
 
 ## 启动
 
@@ -18,87 +30,57 @@ allowed-tools: Read, Bash(mise run ulblog-build), Bash(mise run ulblog-build-rea
 ```
 你想做什么？
 
-1. 一键发布：本地构建（repair → update-subgroup → check → build），再上传到 R2
-2. 补 blog_id：为新博文和新 SubGroup 分配 ID
-3. 更新索引页：重算所有 SubGroup README 的文章目录
-4. 构建 HTML：完整本地流水线，渲染到 tmp/build/blogs/（每页 index.html + index.md + 资源文件）
-5. 上传到 R2：把构建产物同步上传到 bucket
-6. 清理 R2 孤儿：删除 bucket 里有但本地没有的对象（破坏性）
+1. 发布：本地构建，再上传到 R2
+2. 只构建：完整本地流水线，产物在 tmp/build/blogs/
+3. 只上传：把已有的构建产物上传到 R2
+4. 清理 R2 孤儿：删除 bucket 里本地已不产出的对象（破坏性），也用于下线一篇
+5. 轮换私人搜索页地址：怀疑地址泄露时
+6. 只补 blog_id、更新索引页、校验：交给 /ulblog-update-index
 
 请回复编号，或直接描述你想做什么。
 ```
 
-用户调用时已经说了想做什么（例如 `/ulblog-cloud-maintain 一键发布`），直接进入对应流程。
+用户调用时已经说了想做什么（例如 `/ulblog-cloud-maintain 发布`），直接进入对应流程。选 6 就调用 `/ulblog-update-index`，本 skill 不重复它的步骤。
 
-## 操作对照表
+## 交互方式
 
-| 操作 | dry-run（agent 跑） | real-run | 谁跑 real-run |
-| :--- | :--- | :--- | :--- |
-| 一键发布 | `mise run ulblog-build` + `mise run ulblog-deploy` | `mise run ulblog-build-real-run` 后 `mise run ulblog-deploy-real-run`，或一步到位 `mise run ulblog-all-real-run` | build：agent，用户同意后；deploy、all：**用户** |
-| 补 blog_id | `.venv/bin/ulblog repair-blog-ids` | `.venv/bin/ulblog repair-blog-ids --real-run` | agent，用户同意后 |
-| 更新索引页 | `mise exec -- .venv/bin/ulblog update-subgroup` | `mise exec -- .venv/bin/ulblog update-subgroup --real-run` | agent，用户同意后 |
-| 构建 HTML | `mise run ulblog-build` | `mise run ulblog-build-real-run` | agent，用户同意后 |
-| 上传到 R2 | `mise run ulblog-deploy` | `mise run ulblog-deploy-real-run` | **用户** |
-| 清理 R2 孤儿 | `mise run ulblog-delete-orphans` | `mise run ulblog-delete-orphans-real-run` | **用户** |
+- **写 R2 的 real-run 只打印，不跑**，即使用户说「直接跑」「你帮我跑」也一样：跑对应的 dry-run，把报告给用户看，说清楚会上传或删除哪些对象，再把 real-run 命令原样打印出来，请用户在自己的终端执行。用户跑完后帮他解读输出或报错。本 skill 的 `allowed-tools` 里也没有这些命令。
+- **本地构建先 dry-run 再跑。** `mise run ulblog-build-real-run` 只改本地文件，agent 可以直接跑（base 的规则）；本 skill 作为自己的交互方式，先跑 `mise run ulblog-build` 给用户看一眼会改什么、问一句再跑。用户说「不用试了」就直接跑。
+- **被拒绝时**（退出码 2，报错以 🚨 开头），对照 `01-pipeline` 第 6 节告诉用户是哪一条，按报错提示做，多半是重跑 `mise run ulblog-build-real-run`。不要绕过。
+- **凭证**：部署和清理孤儿连 dry-run 都要读 bucket。报 "config not set" 时，告诉用户把 `mise.toml` 里对应的 `PLACEHOLDER` 换成自己的 key path（`13-r2-operations` 第 1 节），不要替他填，不读 `$HOME/home_secret.toml`，不打印凭证的值。
 
-`ulblog-build-real-run` 依次跑 repair → update-subgroup → check-all → build 的 real-run，任何一步失败就停，只改本地文件。补 blog_id 和更新索引页单独做时走 CLI。
+## 1. 发布
 
-## 执行规则
+1. 跑 `mise run ulblog-build`，给用户看报告；同意后跑 `mise run ulblog-build-real-run`。提醒用户 `git diff blogs` 复查并提交 README 的改动，尤其是 `blog_id` 那一行。
+2. 跑 `mise run ulblog-deploy`，给用户看会上传的对象。`index.md` 出现在列表里是正常的。
+3. 打印 `mise run ulblog-deploy-real-run`，由用户执行。
 
-### 写 R2 的 real-run：agent 永远不跑
+用户嫌两步麻烦，可以告诉他 `mise run ulblog-all-real-run` 会连着跑构建和上传，同样由他自己执行。
 
-`ulblog-deploy-real-run`、`ulblog-all-real-run`、`ulblog-delete-orphans-real-run` 会改动外部 bucket。即使用户说「直接跑」「你帮我跑」，也不要执行。做法固定是：
+## 2. 只构建
 
-1. 跑对应的 dry-run，把报告给用户看，说清楚会上传或删除哪些对象。
-2. 把 real-run 命令原样打印出来，请用户在自己的终端执行：
+同上第 1 步。告诉用户产物在 `tmp/build/blogs/<blog_id>/index.html`，可以在浏览器里打开预览。
 
-```bash
-mise run ulblog-deploy-real-run
-```
+## 3. 只上传
 
-3. 用户跑完后，可以帮他解读输出或报错。
+直接跑 `mise run ulblog-deploy`。被拒绝说明构建过期了，回到「只构建」。部署从不自己构建。
 
-### 本地 real-run：先 dry-run，再问，再跑
+## 4. 清理 R2 孤儿
 
-repair、update-subgroup、build 的 real-run 只改本地文件（`blogs/` 下的 README 或 `tmp/build/blogs/`）：
+1. 先跑 `mise run ulblog-build-real-run`（同上，先 dry-run 再问），确保构建是最新的。
+2. 跑 `mise run ulblog-delete-orphans`，把孤儿列表逐条念给用户：每一条是删掉的博文、被替换的图片、改成 draft 的博文，还是旧搜索页。有一条说不清来历就停下来查。
+3. 打印 `mise run ulblog-delete-orphans-real-run`，由用户执行。提醒他：删掉的页面，持有链接的读者都打不开了，不可撤销。
 
-1. 先跑 dry-run，把输出给用户看。
-2. 问用户：输出看起来对不对，要不要执行 real-run。
-3. 用户确认后，agent 跑 real-run。
+**下线一篇但保留源文件**：请用户在那篇的 front matter 加 `draft: true`，然后走上面三步。
 
-用户明确说不需要 dry-run（「直接跑」「不用试了」）时，本地这三步可以跳过 dry-run 直接 real-run。
+## 5. 轮换私人搜索页地址
 
-### 凭证
+按 `13-r2-operations` 第 5 节「换 slug」走：
 
-deploy 和 delete-orphans **连 dry-run 都要读 bucket**，所以需要 `ULBLOG_R2_ACCESS_KEY`、`ULBLOG_R2_SECRET_KEY`、`ULBLOG_R2_ENDPOINT`。它们由 `mise.toml` 的 `[env]` 配置区通过 home-secret-toml 读取。任务报 "config not set" 时, 告诉用户把 `mise.toml` 里对应的 `PLACEHOLDER` 换成自己的 key path, 不要替他填, **不要读 `$HOME/home_secret.toml`, 不要打印凭证的值**。
-
-### 一键发布
-
-推荐顺序：
-
-1. agent 跑 `mise run ulblog-build`，给用户看报告；用户同意后跑 `mise run ulblog-build-real-run`，提醒用户 `git diff blogs` 复查并提交 README 的改动。
-2. agent 跑 `mise run ulblog-deploy`，给用户看会上传的对象。
-3. 用户自己跑 `mise run ulblog-deploy-real-run`。deploy 从不自动构建：改完文章或配置（例如 `mise.local.toml`）后要先构建，或者让用户直接跑 `mise run ulblog-all-real-run`（构建加上传）。
-
-用户想分步控制，就按对照表逐步来。
-
-### 构建过期时会被拒绝
-
-real-run build 在 `tmp/build/blogs/` 旁边写 `tmp/build/blogs-manifest.json`（domain、prefix、源文件指纹）。deploy 和 delete-orphans 先对照它，以下情况拒绝（退出码 2，报错以 🚨 开头）：没有清单、domain / prefix 和当前配置不同、build 之后 `blogs/` 下的 README 或资源改过。遇到就重跑 `mise run ulblog-build-real-run`，再重试 dry-run。改 `_plan.md` 不会让构建过期。
-
-`repair-blog-ids` 遇到 INVALID 或重复的 `blog_id` 也以退出码 2 拒绝、不写文件。不要换新 id：INVALID 多半是已发布 id 的笔误，请用户把原值改回来。
-
-### 发布了什么
-
-每个页面目录 `<prefix>/<blog_id>/` 会上传 `index.html`、`index.md`（源 README.md 去掉本地链接行后的拷贝，front matter 也在里面，是公开的；subgroup 的文章目录换成 build 时生成的）和资源文件。`_plan.md` 等其他 `.md`、构建清单、`llms.txt` 永远不会上传；`draft: true` 的博文不构建，也就不上传。给用户看 deploy dry-run 报告时，`index.md` 出现在列表里是正常的。
-
-### 清理孤儿
-
-`delete-orphans` 会删除 bucket 里的对象，删掉的博文链接对所有持有它的读者失效。dry-run 之前：
-
-- 先跑 `mise run ulblog-build-real-run`（用户同意后），确保 `tmp/build/blogs/` 是最新的。过期构建、`tmp/build/blogs/` 里一个 `index.html` 都没有、上次 build 跳过了 `blog_id` 不合法的页面，命令都会拒绝继续。
-- 孤儿的 `blog_id` 还出现在某个非草稿 README 的原文里（front matter、本地链接行或文章目录）时，命令拒绝删除。要有意下线一篇博文，给它加 `draft: true`，重新 build，再跑 dry-run。
-- dry-run 报告里逐条确认列出的对象确实是要删的，再把 `mise run ulblog-delete-orphans-real-run` 交给用户。
+1. 请用户自己在终端跑 `.venv/bin/ulblog new-search-slug`，把结果换进 `mise.local.toml` 的 `ULBLOG_SEARCH_SLUG`。不要让他把 slug 贴进对话，你也不读 `mise.local.toml`。
+2. 跑 `mise run ulblog-build-real-run`。
+3. 打印 `mise run ulblog-deploy-real-run`，由用户执行；新地址在它输出的最后一行，请他收藏。
+4. 跑 `mise run ulblog-delete-orphans`，确认列表里有旧搜索页（以及别的预期中的孤儿），再打印 `mise run ulblog-delete-orphans-real-run` 由用户执行。旧地址到这一步才真正作废。
 
 ## 完成后
 

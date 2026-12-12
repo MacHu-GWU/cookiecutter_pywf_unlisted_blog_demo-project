@@ -1,6 +1,6 @@
 ---
 name: ulblog-revise
-description: 统稿。以 subgroup 为单位，把一个系列的全部博文合起来看做一次精修，从骨架、一致性、措辞三轮诊断，先跟作者敲定分寸再出方案，批准后才动手。当用户说统稿、通读评审、审一遍这个系列时使用。触发词例如「统稿」「这个系列写完了帮我通读一遍」「审一遍这个 subgroup」。
+description: "统稿。以 subgroup 为单位，把一个系列的全部博文合起来看做一次精修，从骨架、一致性、措辞三轮诊断，先跟作者敲定分寸再出方案，批准后才动手。当用户说统稿、通读评审、审一遍这个系列时使用。触发词例如「统稿」「这个系列写完了帮我通读一遍」「审一遍这个 subgroup」。"
 argument-hint: "<group>/<subgroup>"
 allowed-tools:
   - Read
@@ -16,11 +16,19 @@ allowed-tools:
   - Bash(mise run ulblog-check-*)
   - Bash(.venv/bin/ulblog repair-blog-ids*)
   - Bash(mise exec -- .venv/bin/ulblog update-subgroup*)
+  - Bash(mise run ulblog-build-real-run)
 ---
 
 # 统稿
 
-**前置加载：** 先加载 `/ulblog-blog-standard`，通读 [09-series-revision.md](../ulblog-blog-standard/references/09-series-revision.md)。**那份 reference 是全部判据，本文只讲流程。**
+先读 [../ulblog-base/SKILL.md](../ulblog-base/SKILL.md)，然后读：
+
+- [../ulblog-base/references/11-series-revision.md](../ulblog-base/references/11-series-revision.md)：**通读**，三轮工序和全部判据。
+- [../ulblog-base/references/09-series-plan.md](../ulblog-base/references/09-series-plan.md)：`_plan.md` 的结构，系列类型与读者水位这两把尺子（第 5 节）。
+- [../ulblog-base/references/12-revision-dimensions.md](../ulblog-base/references/12-revision-dimensions.md)：跟作者敲定分寸时的维度候选池。
+- [../ulblog-base/references/08-checklist.md](../ulblog-base/references/08-checklist.md)：收工时逐篇过。
+
+**那几份 reference 是全部判据，本文只讲流程。**
 
 目标 subgroup：`$ARGUMENTS`。没给就问用户要，不要猜。
 
@@ -40,7 +48,7 @@ allowed-tools:
 
 1. **摸底**：读 `_plan.md`（没有也行，那就以正文为准，并在收尾时建一份）、SubGroup README、全部已写的单篇。
 2. **建篇目表**：见下面的命令。
-3. **三轮诊断**：按 reference 的第 2、3、4 节走，**每一条都要带证据**。
+3. **三轮诊断**：先按 `09-series-plan` 第 5 节定下系列类型和读者水位，再按 `11-series-revision` 第 1、2、3 节走，**每一条都要带证据**。
 4. **敲定分寸**：见第 3 节。
 5. **出方案，等批准**：见第 4 节。
 6. **执行 + 收尾**：见第 5 节。
@@ -64,7 +72,7 @@ done
 
 **核心原则：先诊断再提问，只问你真的发现了张力的那几处。**
 
-候选池在 [10-revision-dimensions.md](../ulblog-blog-standard/references/10-revision-dimensions.md)。**那是候选池不是问卷。** 找出三到五个这个系列真的存在取舍的地方，每一个带上正文里的具体证据，然后才问。
+候选池在 `12-revision-dimensions`。**那是候选池不是问卷。** 找出三到五个这个系列真的存在取舍的地方，每一个带上正文里的具体证据，然后才问。
 
 - 反面例子：「你希望语言风格更口语还是更书面？」用户只能凭感觉答。
 - 正面例子：「第 3 篇给了三处可换算的数字，第 5 到 8 篇几乎全是定性描述。你希望定量密度统一到哪一档？」
@@ -90,7 +98,7 @@ done
 | E | 篇目顺序调整 | 中，改目录名，不影响已发布 URL |
 | F | **拆分与合并** | **高，合并会让已发布 URL 失效** |
 
-每条写成「现在是什么 → 改成什么 → 为什么」。F 批必须单独确认，见 [09-series-revision.md](../ulblog-blog-standard/references/09-series-revision.md) 2.2。
+每条写成「现在是什么 → 改成什么 → 为什么」。F 批必须单独确认，见 `11-series-revision` 1.2。
 
 **给完方案就停下等批准，不要顺手开始改。**
 
@@ -102,18 +110,19 @@ done
 
 **一次只做一个方向。** 改的过程中发现新的不一致，**记下来不要扩大范围**，攒到最后一起报。
 
-收尾按 [09-series-revision.md](../ulblog-blog-standard/references/09-series-revision.md) 第 5 节走。动过篇目、顺序或 H1 时，用户同意后跑（只改本地文件）：
+收尾按 `11-series-revision` 第 4 节走。动过篇目、顺序或 H1 时跑构建（只改本地文件，agent 可以直接跑）：
 
 ```bash
-.venv/bin/ulblog repair-blog-ids --real-run && mise exec -- .venv/bin/ulblog update-subgroup --real-run
-mise run ulblog-check-all
+mise run ulblog-build-real-run
 ```
 
-改过正文的每一篇，front matter 的 `updated_at` 改成当天。
+它依次跑 repair-blog-ids → update-subgroup → check-all → build，任何一步失败就停，把报错列给用户。跑完请用户 `git diff blogs` 复查。
+
+正文有实质改动的每一篇，front matter 的 `updated_at` 改成当天。
 
 **以及回写 `_plan.md`。** 术语表、这次定的读者水位、排序判据、没改完的待办，全部落进第四个 H2。
 
-合并或删除过博文的，提醒用户：bucket 里旧对象还在，要清理走 `/ulblog-cloud-maintain` 的 delete-orphans（real-run 由用户自己跑）。想下线但保留源文件的博文，在 front matter 加 `draft: true`，不要删 `blog_id`。
+合并或删除过博文的，提醒用户：bucket 里旧对象还在，要清理走 `/ulblog-cloud-maintain` 的清理孤儿（real-run 由用户自己跑）。想下线但保留源文件的博文，在 front matter 加 `draft: true`，不要删 `blog_id`。
 
 最后告诉用户两件事：**改了什么**，以及**接着写新篇目时要注意什么**。
 
@@ -124,4 +133,4 @@ mise run ulblog-check-all
 - **合并博文会让已发布 URL 失效**，只在系列未发布或用户明确接受的前提下做。
 - 跨篇链接是建议不是规则：作者有意加的保留，不要统一删。
 - **`_plan.md` 刻意偏离里写了「正文不改」的系列只做第一轮。**
-- 不跑 build 和任何发布到 R2 的命令。
+- 不跑任何发布到 R2 的命令。要发布，交给 `/ulblog-cloud-maintain`。

@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 
 """
-Module-level constants. For the design, see the ``ulblog-blog-standard`` skill
-(``.claude/skills/ulblog-blog-standard/references/00-design.md``).
+Module-level constants. For the design, see the ``ulblog-base`` skill
+(``.claude/skills/ulblog-base/references/00-design.md``).
 """
 
 import enum
@@ -59,15 +59,15 @@ FRONTMATTER_DELIMITER = "---"
 
 #: The local link line, ``🔗 <url> <!-- local-link -->``, sits right below the
 #: H1 of a source README, written by the build and never published (see
-#: :mod:`.local_link`). The marker comment identifies the line.
+#: :mod:`.m22_local_link`). The marker comment identifies the line.
 LOCAL_LINK_PREFIX = "🔗 "
 LOCAL_LINK_MARKER = "<!-- local-link -->"
 
-#: Markdown link format: ``[{title}]({url})``.
-LINK_FORMAT = "[{title}]({url})"
-
 #: TOC entry format: ``- [{title}]({url})``.
 TOC_ENTRY_FORMAT = "- [{title}]({url})"
+
+#: File name of the source document in every group, subgroup and blog folder.
+README_FILENAME = "README.md"
 
 #: File name of the rendered page in each ``<blog_id>/`` directory.
 INDEX_HTML_FILENAME = "index.html"
@@ -206,3 +206,63 @@ class EnvVarNameEnum(str, enum.Enum):
     search_slug = "ULBLOG_SEARCH_SLUG"  #: Optional. 20-character slug of the private search page; empty means no search page. Secret: keep it in ``mise.local.toml``.
     github_repo_url = "ULBLOG_GITHUB_REPO_URL"  #: Optional. ``https://github.com/<owner>/<repo>``, for the source links on the search page.
     # fmt: on
+
+
+# ============================================================================
+# Seed values: the demo's defaults, to become cookiecutter parameters
+# ============================================================================
+
+#: The ``<title>`` of a page that has no H1.
+DEFAULT_SITE_TITLE = "Ubdemo Blog"
+
+#: The default ``author`` of ``ulblog init blog``.
+DEFAULT_AUTHOR = "UbdemoAuthor"
+
+
+# ============================================================================
+# Page <head> policy
+# ============================================================================
+
+#: The robots directive in every page's ``<head>``. Pages are shared through
+#: unguessable URLs, so they must not be indexed by search engines, and
+#: crawlers must not follow the links on them.
+ROBOTS_META_CONTENT = "noindex,nofollow"
+
+#: The referrer policy in every page's ``<head>``. Readers click external
+#: links in the text (and the AI reader link); ``no-referrer`` keeps the page
+#: URL (which contains the blog_id) out of third-party logs via the
+#: ``Referer`` header.
+REFERRER_META_CONTENT = "no-referrer"
+
+
+# ============================================================================
+# The private search page
+# ============================================================================
+
+#: Length of the search page slug: about 117 bits with the 57-character
+#: ``blog_id`` charset, stronger than any one ``blog_id`` (16, about 93 bits),
+#: and a different length, so a slug can never pass as a ``blog_id``.
+SEARCH_SLUG_LENGTH = 20
+
+#: Page kind of a post in the search index.
+SEARCH_KIND_BLOG = "blog"
+
+#: Page kind of a subgroup in the search index.
+SEARCH_KIND_SUBGROUP = "subgroup"
+
+
+# ============================================================================
+# Local-only index files and the build manifest
+# ============================================================================
+
+#: File name of the subgroup-only index.
+LLMS_TXT_FILENAME = "llms.txt"
+
+#: File name of the full index (subgroups and posts).
+LLMS_FULL_TXT_FILENAME = "llms-full.txt"
+
+#: Name of the skill folder the build writes both files into.
+LLMS_TXT_SKILL_NAME = "ulblog-search"
+
+#: Suffix added to the output folder name to get the manifest file name.
+MANIFEST_SUFFIX = "-manifest.json"

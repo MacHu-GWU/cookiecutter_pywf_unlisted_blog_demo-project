@@ -1,7 +1,7 @@
 ---
 name: ulblog-search
-description: 从本仓库已发布的 unlisted 博客里查资料回答问题：读本 skill 目录下的 llms.txt 索引，挑出相关的系列和文章，读线上正文，用用户的语言回答并给出处。当用户问"博客里怎么说"、"我写过 xxx 吗"、"在博客里搜一下"、"查一下我的博客"时使用。
-allowed-tools: Read, Bash(curl -sS https://*)
+description: "从本仓库已发布的 unlisted 博客里查资料回答问题：读本 skill 目录下的 llms.txt 索引，挑出相关的系列和文章，读线上正文，用用户的语言回答并给出处。当用户问「博客里怎么说」「我写过 xxx 吗」「在博客里搜一下」「查一下我的博客」时使用。"
+allowed-tools: Read, Bash(curl -sS https://*), Bash(mise run ulblog-build-real-run)
 ---
 
 > Usage: `/ulblog-search [question]`
@@ -25,7 +25,7 @@ allowed-tools: Read, Bash(curl -sS https://*)
 
 每行的格式是 `- <blog_id> <标题> | <description>`。文件开头写着正文和网页的地址模板，**地址只写在那里一次**，后面的行只有 blog_id。
 
-文件不存在，或用户说刚写了新文章，就先跑 `mise run ulblog-build-real-run`。它只改本地文件，不碰 R2。
+文件不存在，或用户说刚写了新文章，就先跑 `mise run ulblog-build-real-run`。它只改本地文件、不碰 R2，agent 可以直接跑。注意它只刷新本地索引，新文章要等用户部署之后线上才读得到。
 
 ## 2. 挑文章
 
@@ -52,4 +52,4 @@ curl -sS <正文地址>
 
 ## 不要外传索引
 
-这两个文件列出了每一篇文章，等于一把能打开全部博文的总钥匙。只给用户引用用到的那几篇的链接，不要把整份索引、或某个系列以外的文章列表贴给别人，也不要把这两个文件上传或发布到任何地方。
+这两个文件列出了每一篇文章，等于一把能打开全部博文的总钥匙（为什么它们只留在本地，见 `ulblog-base` 的 `00-design` 第 8 节）。只给用户引用用到的那几篇的链接，不要把整份索引、或某个系列以外的文章列表贴给别人，也不要把这两个文件上传或发布到任何地方。
