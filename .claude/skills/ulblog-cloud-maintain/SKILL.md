@@ -34,7 +34,7 @@ allowed-tools: Read, Bash(mise run ulblog-build), Bash(mise run ulblog-build-rea
 
 | 操作 | dry-run（agent 跑） | real-run | 谁跑 real-run |
 | :--- | :--- | :--- | :--- |
-| 一键发布 | `mise run ulblog-build` + `mise run ulblog-deploy` | `mise run ulblog-build-real-run` 后 `mise run ulblog-deploy-real-run` | build：agent，用户同意后；deploy：**用户** |
+| 一键发布 | `mise run ulblog-build` + `mise run ulblog-deploy` | `mise run ulblog-build-real-run` 后 `mise run ulblog-deploy-real-run`，或一步到位 `mise run ulblog-all-real-run` | build：agent，用户同意后；deploy、all：**用户** |
 | 补 blog_id | `.venv/bin/ulblog repair-blog-ids` | `.venv/bin/ulblog repair-blog-ids --real-run` | agent，用户同意后 |
 | 更新索引页 | `mise exec -- .venv/bin/ulblog update-subgroup` | `mise exec -- .venv/bin/ulblog update-subgroup --real-run` | agent，用户同意后 |
 | 构建 HTML | `mise run ulblog-build` | `mise run ulblog-build-real-run` | agent，用户同意后 |
@@ -47,7 +47,7 @@ allowed-tools: Read, Bash(mise run ulblog-build), Bash(mise run ulblog-build-rea
 
 ### 写 R2 的 real-run：agent 永远不跑
 
-`ulblog-deploy-real-run`、`ulblog-delete-orphans-real-run` 会改动外部 bucket。即使用户说「直接跑」「你帮我跑」，也不要执行。做法固定是：
+`ulblog-deploy-real-run`、`ulblog-all-real-run`、`ulblog-delete-orphans-real-run` 会改动外部 bucket。即使用户说「直接跑」「你帮我跑」，也不要执行。做法固定是：
 
 1. 跑对应的 dry-run，把报告给用户看，说清楚会上传或删除哪些对象。
 2. 把 real-run 命令原样打印出来，请用户在自己的终端执行：
@@ -78,7 +78,7 @@ deploy 和 delete-orphans **连 dry-run 都要读 bucket**，所以需要 `ULBLO
 
 1. agent 跑 `mise run ulblog-build`，给用户看报告；用户同意后跑 `mise run ulblog-build-real-run`，提醒用户 `git diff blogs` 复查并提交 README 的改动。
 2. agent 跑 `mise run ulblog-deploy`，给用户看会上传的对象。
-3. 用户自己跑 `mise run ulblog-deploy-real-run`。
+3. 用户自己跑 `mise run ulblog-deploy-real-run`。deploy 从不自动构建：改完文章或配置（例如 `mise.local.toml`）后要先构建，或者让用户直接跑 `mise run ulblog-all-real-run`（构建加上传）。
 
 用户想分步控制，就按对照表逐步来。
 

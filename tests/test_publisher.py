@@ -963,9 +963,9 @@ class TestBuildGuards(BaseMockAwsTest):
         report = publish_all_blogs(**common, real_run=True, search_slug=old)
         assert f"{prefix}/{old}/index.html" in [u.s3_key for u in report.uploaded]
         # The config gets a new slug: the old build is stale until rebuilt.
-        with pytest.raises(StaleBuildError, match="search page slug"):
+        with pytest.raises(StaleBuildError, match="Search page"):
             publish_all_blogs(**common, search_slug=new)
-        with pytest.raises(StaleBuildError, match="search page slug"):
+        with pytest.raises(StaleBuildError, match="Search page"):
             delete_r2_orphans(**common, search_slug=new)
         build_all_blogs(
             **kwargs, dir_built=dir_built, real_run=True, workers=1, search_slug=new
@@ -1030,6 +1030,11 @@ class TestBuildGuards(BaseMockAwsTest):
             )
         finally:
             publisher.logger._logger.removeHandler(handler)
+        # Every line masks the slug except the last: the full URL, real run only.
+        assert lines[-1] == (
+            f"🔎 search page: https://{DOMAIN}/{prefix}/{slug}/index.html"
+        )
+        lines = lines[:-1]
         text = "\n".join(lines)
         assert slug not in text
         progress = [x for x in lines if x.startswith("  ⬆️  [")]
@@ -1042,7 +1047,22 @@ class TestBuildGuards(BaseMockAwsTest):
         assert heads == sorted(heads)
         assert heads[0].startswith("blogs/")
         assert "<search-page>/" in summary
+        # Each changed file: absolute local path and public URL, under its line.
+        i = next(i for i, x in enumerate(summary) if "create  index.html" in x)
+        assert summary[i + 1].startswith("        📄 /")
+        assert summary[i + 1].endswith("/index.html")
+        assert summary[i + 2].startswith(f"        🌐 https://{DOMAIN}/{prefix}/")
+        assert all(x.startswith(f"  ⬆️  [") and "https://" in x for x in progress)
         assert summary[-1].startswith("🎉 done: 🟢 create=")
+
+        # A dry run never shows it.
+        lines.clear()
+        publisher.logger._logger.addHandler(handler)
+        try:
+            publish_all_blogs(**common, verbose=True, search_slug=slug)
+        finally:
+            publisher.logger._logger.removeHandler(handler)
+        assert lines and slug not in "\n".join(lines)
 
     def test_mask_search_slug(self):
         from cookiecutter_pywf_unlisted_blog_demo.publisher import mask_search_slug

@@ -179,10 +179,22 @@ def check_build_is_fresh(
             f"the config now says domain={domain!r} prefix={prefix!r}. {hint}"
         )
     if manifest.search_slug_sha256 != hash_search_slug(search_slug):
-        raise StaleBuildError(
-            f"🚨 The search page slug (ULBLOG_SEARCH_SLUG) differs from the one "
-            f"the last build used. {hint}"
-        )
+        if not manifest.search_slug_sha256:
+            what = (
+                "ULBLOG_SEARCH_SLUG is set now, but the last build ran without "
+                "it, so it has no search page"
+            )
+        elif not search_slug:
+            what = (
+                "the last build has a search page, but ULBLOG_SEARCH_SLUG is "
+                "not set now"
+            )
+        else:
+            what = (
+                "ULBLOG_SEARCH_SLUG differs from the one the last build used "
+                "(was the slug rotated?)"
+            )
+        raise StaleBuildError(f"🚨 Search page: {what}. {hint}")
     if manifest.fingerprint != fingerprint_sources(dir_blogs):
         raise StaleBuildError(
             f"🚨 Files under {dir_blogs} changed since the last build. {hint}"

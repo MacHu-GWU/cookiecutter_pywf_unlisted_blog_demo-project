@@ -49,8 +49,8 @@ def _site(tmp_path):
 class TestSlug:
     def test_valid_slug(self):
         assert is_valid_search_slug(SLUG)
-        # Never a blog_id: twice as long.
-        assert SEARCH_SLUG_LENGTH == 2 * BLOG_ID_LENGTH
+        # Stronger than a blog_id, and never mistaken for one.
+        assert SEARCH_SLUG_LENGTH > BLOG_ID_LENGTH
         assert not is_valid_blog_id(SLUG)
 
     @pytest.mark.parametrize(

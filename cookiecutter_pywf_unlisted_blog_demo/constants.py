@@ -203,6 +203,6 @@ class EnvVarNameEnum(str, enum.Enum):
     r2_access_key = "ULBLOG_R2_ACCESS_KEY"  #: Access Key ID of the R2 API token. Sensitive.
     r2_secret_key = "ULBLOG_R2_SECRET_KEY"  #: Secret Access Key of the R2 API token. Sensitive.
     r2_endpoint = "ULBLOG_R2_ENDPOINT"  #: ``https://<account_id>.r2.cloudflarestorage.com``. Contains the account ID, so treat as sensitive.
-    search_slug = "ULBLOG_SEARCH_SLUG"  #: Optional. 32-character slug of the private search page; empty means no search page. Secret: keep it in ``mise.local.toml``.
+    search_slug = "ULBLOG_SEARCH_SLUG"  #: Optional. 20-character slug of the private search page; empty means no search page. Secret: keep it in ``mise.local.toml``.
     github_repo_url = "ULBLOG_GITHUB_REPO_URL"  #: Optional. ``https://github.com/<owner>/<repo>``, for the source links on the search page.
     # fmt: on

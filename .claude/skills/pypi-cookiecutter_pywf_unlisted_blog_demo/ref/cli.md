@@ -86,11 +86,11 @@ CCDthTNVfJGbwMFi
 
 ## `new-search-slug`
 
-Print a random 32-character slug for the private search page (the `blog_id` charset). Put it in the git-ignored `mise.local.toml` as `ULBLOG_SEARCH_SLUG` under `[env]`, then build and publish; with it set, `build --real-run` writes `tmp/build/blogs/<slug>/index.html`, which lists every published page. Never put it in `mise.toml`.
+Print a random 20-character slug for the private search page (the `blog_id` charset). Put it in the git-ignored `mise.local.toml` as `ULBLOG_SEARCH_SLUG` under `[env]`, then build and publish; with it set, `build --real-run` writes `tmp/build/blogs/<slug>/index.html`, which lists every published page. Never put it in `mise.toml`.
 
 ```console
 $ ulblog new-search-slug
-<32 characters>
+<20 characters>
 ```
 
 ## `is-valid-blog-id BLOG_ID`
@@ -236,4 +236,4 @@ $ mise exec -- ulblog publish --real-run             # exit 2 if the build is st
 $ mise exec -- ulblog delete-orphans                 # review the orphans, then add --real-run
 ```
 
-In this repo the first four steps are `mise run ulblog-build-real-run` (repair, update-subgroup, check, build), and the upload is `mise run ulblog-deploy-real-run`.
+In this repo the first four steps are `mise run ulblog-build-real-run` (repair, update-subgroup, check, build), and the upload is `mise run ulblog-deploy-real-run`; `mise run ulblog-all-real-run` runs the two in a row.

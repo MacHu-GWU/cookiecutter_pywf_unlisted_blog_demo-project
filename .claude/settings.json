@@ -4,6 +4,7 @@
         "defaultMode": "auto",
         "deny": [
             "Bash(mise run ulblog-deploy-real-run*)",
+            "Bash(mise run ulblog-all-real-run*)",
             "Bash(mise run ulblog-delete-orphans-real-run*)",
             "Bash(*ulblog publish*--real-run*)",
             "Bash(*ulblog delete-orphans*--real-run*)"

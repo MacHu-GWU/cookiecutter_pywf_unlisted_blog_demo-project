@@ -22,7 +22,7 @@ CLI 入口：`.venv/bin/ulblog`。日常操作优先用 `mise run ulblog-*` 任�
 | `ULBLOG_R2_ACCESS_KEY` | `hst get <key_path>`（home-secret-toml） | 模板里是 `PLACEHOLDER`, 由用户换成自己的 key path |
 | `ULBLOG_R2_SECRET_KEY` | 同上 | |
 | `ULBLOG_R2_ENDPOINT` | 同上 | `https://<account_id>.r2.cloudflarestorage.com` |
-| `ULBLOG_SEARCH_SLUG` | `mise.local.toml`（不进 git） | 可选。私人搜索页的 32 位 slug，用 `ulblog new-search-slug` 生成；不设就没有搜索页。不要打印它 |
+| `ULBLOG_SEARCH_SLUG` | `mise.local.toml`（不进 git） | 可选。私人搜索页的 20 位 slug，用 `ulblog new-search-slug` 生成；不设就没有搜索页。不要打印它 |
 | `ULBLOG_GITHUB_REPO_URL` | `mise.toml` 或 `mise.local.toml` | 可选。搜索页里源文件路径链到 GitHub |
 
 这些变量只在 mise 环境里存在, 所以用 `mise run <task>` 或 `mise exec -- .venv/bin/ulblog ...`。`--bucket`、`--domain`、`--prefix` 可以按命令覆盖; 凭证没有命令行参数。缺值时命令会报出缺的变量名并退出。**永远不要 echo 或打印凭证的值**, 也不要读 `$HOME/home_secret.toml`。
@@ -118,6 +118,7 @@ build 还会把 `llms.txt`（每个系列一行）和 `llms-full.txt`（系列�
 ```bash
 mise run ulblog-deploy                     # dry-run：对比 bucket，列出会上传的对象（只读 R2）
 mise run ulblog-deploy-real-run            # 上传，只上传不删除（用户自己跑）
+mise run ulblog-all-real-run               # build-real-run 加 deploy-real-run 两步连着跑（用户自己跑）
 mise run ulblog-delete-orphans             # dry-run：列出 bucket 里本地没有的对象
 mise run ulblog-delete-orphans-real-run    # 删除孤儿（破坏性，用户自己跑）
 ```
@@ -126,7 +127,7 @@ mise run ulblog-delete-orphans-real-run    # 删除孤儿（破坏性，用户�
 
 两者都先查构建清单，以下情况拒绝继续、退出码 2：没有清单、清单里的 domain / prefix 和当前配置不同、build 之后 `blogs/` 下的 README 或资源改过（过期构建）。delete-orphans 另外在这些情况下拒绝：`tmp/build/blogs/` 里一个 `index.html` 都没有；上次 build 跳过了页面（`blog_id` 不合法，它们在 R2 上的对象会被误当孤儿）；某个孤儿的 `blog_id` 仍出现在一个非草稿 README 的原文里。要下线一篇博文，给它加 `draft: true`，重新 build，再删孤儿。被拒绝时先跑 `mise run ulblog-build-real-run`。
 
-**凡是会写 R2 的 real-run（`ulblog-deploy-real-run`、`ulblog-delete-orphans-real-run`），agent 不自己跑**：跑 dry-run、给用户看报告、把 real-run 命令交给用户自己执行。流程见 `/ulblog-cloud-maintain`。
+**凡是会写 R2 的 real-run（`ulblog-deploy-real-run`、`ulblog-all-real-run`、`ulblog-delete-orphans-real-run`），agent 不自己跑**：跑 dry-run、给用户看报告、把 real-run 命令交给用户自己执行。流程见 `/ulblog-cloud-maintain`。
 
 直接调 CLI 时, 凭证从 mise 环境读取, 不用传参; `--dir-blogs` 默认是仓库的 `blogs/`:
 
@@ -140,7 +141,7 @@ mise exec -- .venv/bin/ulblog publish --verbose=True --print-json=False
 .venv/bin/ulblog new-blog-id                        # 生成一个 16 位 blog_id
 .venv/bin/ulblog is-valid-blog-id KiD5drreWe3gqKtd  # 校验格式
 mise exec -- .venv/bin/ulblog build-blog-url KiD5drreWe3gqKtd    # 拼出公开 URL（需要 domain / prefix）
-.venv/bin/ulblog new-search-slug                    # 生成私人搜索页的 32 位 slug（结果只给用户，别写进 git）
+.venv/bin/ulblog new-search-slug                    # 生成私人搜索页的 20 位 slug（结果只给用户，别写进 git）
 ```
 
 ## 常用 flag

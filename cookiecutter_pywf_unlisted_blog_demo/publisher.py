@@ -50,6 +50,9 @@ Design and constraints:
   manifest records it; publish lists the remote ETags once, compares in the
   main thread, and runs the PutObject calls in a thread pool (see
   :func:`publish_all_blogs`).
+- The search page slug is masked as ``<search-page>`` in every log line,
+  except one: a real run ends with the full search page URL, for the user
+  who runs it. Dry runs (which agents run) never show it.
 - Reports and logs are in key alphabetical order, so two runs on the same
   input produce identical PublishReports, which makes them easy to diff.
 """
@@ -66,6 +69,7 @@ from concurrent.futures import as_completed
 from pathlib import Path
 
 from .constants import ALLOWED_PUBLIC_FILE_EXTS
+from .constants import INDEX_HTML_FILENAME
 from .constants import MERMAID_VENDOR_PATH
 from .constants import RAW_MD_FILENAME
 from .constants import VENDOR_DIRNAME
@@ -314,7 +318,8 @@ def publish_all_blogs(
     Then a summary in the folder order of ``blogs/``: one block per source
     README with its created / updated files, the vendor file and the search
     page last, and the counts. The search page slug is masked in every log
-    line (:func:`mask_search_slug`).
+    line (:func:`mask_search_slug`); a real run then prints the full search
+    page URL as its last line.
 
     This function **never deletes** an R2 object — use
     :func:`delete_r2_orphans` for that.
@@ -514,13 +519,20 @@ def _log_summary(
     dir_built: Path,
     real_run: bool,
     search_slug: str,
+    search_url: str = "",
 ) -> None:
     """
     The final summary, in the folder order of ``blogs/``: one block per source
     README (``source  →  <blog_id>/``) listing its created / updated files,
+    each with its absolute local path (📄) and public URL (🌐), both
+    clickable in most terminals,
     then the vendor file and the search page. Unchanged files are only
     counted. Its shape (a ruler, indented blocks) is deliberately unlike the
     one-line-per-upload progress log above it.
+
+    ``search_url``, when given, is printed in full as the last line: only a
+    real run passes it (the user runs that; agents run the dry run, which
+    keeps the slug masked).
     """
     verb = "" if real_run else "would "
     groups: dict[tuple[int, str, str], list[PublishedObject]] = {}
@@ -539,16 +551,22 @@ def _log_summary(
         logger.info(mask_search_slug(head, search_slug))
         for obj in sorted(objs, key=lambda o: o.s3_key):
             rel = obj.local_path.relative_to(dir_built / top).as_posix()
-            logger.info(
+            lines = [
                 f"    {_ACTION_EMOJI[obj.action]} {verb}{obj.action:<6}  "
-                f"{rel}  ({_format_size(obj.size)})"
-            )
+                f"{rel}  ({_format_size(obj.size)})",
+                f"        📄 {obj.local_path.resolve()}",
+                f"        🌐 {obj.s3_url}",
+            ]
+            for line in lines:
+                logger.info(mask_search_slug(line, search_slug))
     created = sum(1 for u in uploaded if u.action == PUBLISH_ACTION_CREATE)
     updated = sum(1 for u in uploaded if u.action == PUBLISH_ACTION_UPDATE)
     logger.info(
         f"🎉 done: 🟢 create={created}, 🟡 update={updated}, "
         f"🔵 skip={len(skipped)} (unchanged)"
     )
+    if search_url:
+        logger.info(f"🔎 search page: {search_url}")
 
 
 def _publish_all_blogs_impl(
@@ -630,11 +648,19 @@ def _publish_all_blogs_impl(
                 obj = future.result()
                 logger.info(
                     mask_search_slug(
-                        f"  ⬆️  [{i}/{len(uploaded)}] {obj.s3_key}", search_slug
+                        f"  ⬆️  [{i}/{len(uploaded)}] {obj.s3_url}", search_slug
                     )
                 )
 
-    _log_summary(uploaded, skipped, sources, dir_built, real_run, search_slug)
+    # The full search page URL, on a real run only (see _log_summary).
+    search_url = ""
+    if real_run and search_slug and (dir_built / search_slug).is_dir():
+        search_url = _key_to_url(
+            domain, f"{prefix}/{search_slug}/{INDEX_HTML_FILENAME}"
+        )
+    _log_summary(
+        uploaded, skipped, sources, dir_built, real_run, search_slug, search_url
+    )
 
     return PublishReport(
         bucket=bucket,

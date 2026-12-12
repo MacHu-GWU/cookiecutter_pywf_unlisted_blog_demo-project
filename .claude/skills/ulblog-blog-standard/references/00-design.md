@@ -107,7 +107,7 @@ https://<domain>/<prefix>/<blog_id>/index.html
 
 **唯一的例外：私人全文搜索页。** 作者自己要在手机、别的电脑上全文搜索全部文章，所以构建可以额外生成一个搜索页，发布到 `<prefix>/<slug>/index.html`。它列出所有已发布的页面，是全站唯一能通向所有文章的页面，只靠地址保护：
 
-- slug 是 32 位随机字符（`blog_id` 同一套字符集，约 187 bits），猜不到，也不可能和 `blog_id` 撞名。它只写在不进 git 的 `mise.local.toml` 里，构建日志从不打印它。
+- slug 是 20 位随机字符（`blog_id` 同一套字符集，约 117 bits），猜不到，也不可能和 `blog_id` 撞名。它只写在不进 git 的 `mise.local.toml` 里，构建日志和 dry-run 里一律显示成 `<search-page>`，只有用户自己跑的真上传会在最后打印完整地址。
 - 风险只在地址泄露，例如浏览器历史同步、截图、误贴给别人。一旦泄露，地址暴露的就是整个合集，直到换 slug。**换 slug** 的做法：`ulblog new-search-slug` 生成新的，写进 `mise.local.toml`，重新构建、部署，再跑 `delete-orphans`，旧搜索页作为孤儿被删除。旧 slug 没重新构建就部署，会被拒绝。
 - 页面带 `noindex,nofollow` 和 `no-referrer`，不加载任何外部资源，从它点出去的链接不带 `Referer`。
 - 不设 `ULBLOG_SEARCH_SLUG` 就没有搜索页。这是作者 2026-12-11 权衡后的决定；除它之外，任何列出多篇文章的页面仍然是设计变更。

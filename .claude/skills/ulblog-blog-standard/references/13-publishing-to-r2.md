@@ -2,7 +2,7 @@
 
 > 管辖范围：一次性的 Cloudflare 与 `mise.toml` 配置、构建和部署两个 mise 任务、上传怎么比对、孤儿怎么清理、可选的加固。为什么选 R2 见 [00-design.md](00-design.md)；从写一篇到上线的日常顺序见 [12-workflow.md](12-workflow.md)；每个命令的参数见 `/ulblog-cli`；带用户一步步跑见 `/ulblog-cloud-maintain`。publisher 的实现细节见 `maintain-cookiecutter_pywf_unlisted_blog_demo-base`。
 
-**写 R2 的 real-run（`ulblog-deploy-real-run`、`ulblog-delete-orphans-real-run`、CLI 的 `publish --real-run` / `delete-orphans --real-run`）agent 永远不跑**，只把命令打印给用户。
+**写 R2 的 real-run（`ulblog-deploy-real-run`、`ulblog-all-real-run`、`ulblog-delete-orphans-real-run`、CLI 的 `publish --real-run` / `delete-orphans --real-run`）agent 永远不跑**，只把命令打印给用户。
 
 ---
 
@@ -44,6 +44,7 @@
 | :--- | :--- | :--- | :--- |
 | 构建 | `mise run ulblog-build` | `mise run ulblog-build-real-run` | 本地：`blogs/` 下的 README、`tmp/build/blogs/`、`ulblog-search` 的 `llms.txt` |
 | 部署 | `mise run ulblog-deploy` | `mise run ulblog-deploy-real-run` | bucket：只上传，从不删除 |
+| 构建加部署 | 无 | `mise run ulblog-all-real-run` | 依次跑上面两个 real-run，别的什么都不做 |
 | 清理孤儿 | `mise run ulblog-delete-orphans` | `mise run ulblog-delete-orphans-real-run` | bucket：**删除**对象 |
 
 **构建**是部署前本地的全部工作，依次是：
@@ -55,7 +56,7 @@
 
 `tmp/build/blogs/` 是 bucket prefix 的本地镜像，打开任意 `index.html` 就能预览。
 
-**部署**把 `tmp/build/blogs/` 上传到 R2。构建过期时它拒绝执行（退出码 2）：没有构建清单、清单里的 domain / prefix 和当前配置不同、构建之后 README 或资源文件又改过（改 `_plan.md` 不算）。先重新构建。dry-run 也要读 bucket 来比对，所以同样需要凭证。
+**部署**把 `tmp/build/blogs/` 上传到 R2，它自己从不构建。构建过期时它拒绝执行（退出码 2）：没有构建清单、清单里的 domain / prefix / 搜索页 slug 和当前配置不同、构建之后 README 或资源文件又改过（改 `_plan.md` 不算）。先重新构建，或者直接跑 `ulblog-all-real-run`：它就是构建加部署两步连着跑，构建的检查没过就停下，不碰 R2。dry-run 也要读 bucket 来比对，所以同样需要凭证。
 
 只想跑单步时用 CLI：`.venv/bin/ulblog repair-blog-ids --real-run`、`mise exec -- .venv/bin/ulblog update-subgroup --real-run`、`mise exec -- .venv/bin/ulblog build --real-run`、`mise exec -- .venv/bin/ulblog publish`（最后一个的 real-run 只由用户跑）。
 
@@ -101,11 +102,11 @@
 
     ```toml
     [env]
-    ULBLOG_SEARCH_SLUG = "<32 位 slug>"
+    ULBLOG_SEARCH_SLUG = "<20 位 slug>"
     ULBLOG_GITHUB_REPO_URL = "https://github.com/<owner>/<repo>"  # 可选，路径列链到 GitHub 源文件
     ```
 
-3. `mise run ulblog-build-real-run`，再部署。搜索页在 `https://<domain>/<prefix>/<slug>/index.html`，收藏它即可。本地预览：`tmp/build/blogs/<slug>/index.html`。
+3. `mise run ulblog-build-real-run`，再部署（或者直接 `mise run ulblog-all-real-run`）。真上传的最后一行会打印搜索页的完整地址 `🔎 search page: https://<domain>/<prefix>/<slug>/index.html`，收藏它即可。日志里其他地方和 dry-run 都把 slug 显示成 `<search-page>`。本地预览：`tmp/build/blogs/<slug>/index.html`。
 
 用法：按 `/` 跳到搜索框；下拉框列前 8 条，↑↓ 选择，回车打开（Cmd/Ctrl+回车新标签页打开）；下方表格边输边搜，列出源文件路径（链到 GitHub）、标题（链到博文）和 `blog_id`，每项都有复制按钮。空格分隔多个词表示"都要包含"。中文不分词，直接按子串匹配；匹配权重从高到低依次是 ID、标题、简介、目录名、正文。
 

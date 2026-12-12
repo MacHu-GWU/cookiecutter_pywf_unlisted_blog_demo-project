@@ -126,9 +126,13 @@ class TestCheckBuildIsFresh:
         assert "s1" not in manifest_path(out).read_text("utf-8")
         assert read_build_manifest(out).search_slug_sha256 == hash_search_slug("s1")
         check_build_is_fresh(out, dir_blogs, DOMAIN, PREFIX, search_slug="s1")
-        for other in ("", "s2"):
-            with pytest.raises(StaleBuildError, match="search page slug"):
-                check_build_is_fresh(out, dir_blogs, DOMAIN, PREFIX, search_slug=other)
+        with pytest.raises(StaleBuildError, match="not set now"):
+            check_build_is_fresh(out, dir_blogs, DOMAIN, PREFIX, search_slug="")
+        with pytest.raises(StaleBuildError, match="rotated"):
+            check_build_is_fresh(out, dir_blogs, DOMAIN, PREFIX, search_slug="s2")
+        write_build_manifest(out, dir_blogs, DOMAIN, PREFIX)
+        with pytest.raises(StaleBuildError, match="ran without it"):
+            check_build_is_fresh(out, dir_blogs, DOMAIN, PREFIX, search_slug="s1")
         assert hash_search_slug("") == ""
 
     def test_sources_changed(self, tmp_path):

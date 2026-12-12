@@ -220,7 +220,7 @@ mise run ulblog-check-all && \
 """
 
 # Deploy: upload tmp/build/blogs/ to R2 (upload only, never deletes).
-# Refuses a stale build: run ulblog-build-real-run first.
+# Refuses a stale build: run ulblog-build-real-run first (or ulblog-all-real-run).
 [tasks.ulblog-deploy]
 description = "🔎 Dry-run deploy to R2"
 run = ".venv/bin/ulblog publish --verbose=True --print-json=False"
@@ -228,6 +228,11 @@ run = ".venv/bin/ulblog publish --verbose=True --print-json=False"
 [tasks.ulblog-deploy-real-run]
 description = "📤 Upload the build to R2"
 run = ".venv/bin/ulblog publish --real-run --verbose=True --print-json=False"
+
+# Both steps in a row, nothing more: build (stops on a failed check), then deploy.
+[tasks.ulblog-all-real-run]
+description = "🚀 Build, then upload to R2"
+run = "mise run ulblog-build-real-run && mise run ulblog-deploy-real-run"
 
 # Delete orphans: remove R2 objects with no local counterpart (remote, destructive)
 [tasks.ulblog-delete-orphans]

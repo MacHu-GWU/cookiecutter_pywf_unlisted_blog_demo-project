@@ -7,7 +7,7 @@ and searches every published page, for the owner only.
 **This is the one deliberate exception to the core rule.** Every other page
 leads to no other page; this one leads to all of them. It is protected only by
 its URL: ``https://<domain>/<prefix>/<search_slug>/index.html``, where the slug
-is 32 characters of the ``blog_id`` charset (about 187 bits), set in
+is 20 characters of the ``blog_id`` charset (about 117 bits), set in
 ``ULBLOG_SEARCH_SLUG`` (keep it in the git-ignored ``mise.local.toml``) and
 never written anywhere in the repo. Without a slug the build writes no search
 page. If the URL leaks, put a new slug in the config, rebuild, deploy, and run
@@ -40,9 +40,10 @@ from .renderer import strip_frontmatter
 from .scanner import list_blogs
 from .utils import build_blog_url
 
-#: Length of the search page slug: twice a ``blog_id``, so it can never be
-#: mistaken for one, and far beyond guessing.
-SEARCH_SLUG_LENGTH = 32
+#: Length of the search page slug: about 117 bits with the 57-character
+#: ``blog_id`` charset, stronger than any one ``blog_id`` (16, about 93 bits),
+#: and a different length, so a slug can never pass as a ``blog_id``.
+SEARCH_SLUG_LENGTH = 20
 
 #: Page kinds in the search index.
 SEARCH_KIND_BLOG = "blog"

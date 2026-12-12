@@ -437,7 +437,7 @@ The index the `ulblog-search` skill reads. Local only: it lists every page, so i
 
 The one page that lists every published page, for the owner only, protected by its unguessable path `<prefix>/<slug>/`.
 
-- `SEARCH_SLUG_LENGTH = 32`; `is_valid_search_slug(slug: str) -> bool`: exactly 32 characters of `BLOG_ID_CHARSET` (so never a valid `blog_id`). Generate one with `new_blog_id(length=SEARCH_SLUG_LENGTH)`.
+- `SEARCH_SLUG_LENGTH = 20`; `is_valid_search_slug(slug: str) -> bool`: exactly 20 characters of `BLOG_ID_CHARSET` (so never a valid `blog_id`). Generate one with `new_blog_id(length=SEARCH_SLUG_LENGTH)`.
 - `SearchEntry(kind, blog_id, title, url, source_path, github_url, folders, description, body)`: frozen dataclass; `kind` is `SEARCH_KIND_BLOG` (`"blog"`) or `SEARCH_KIND_SUBGROUP` (`"subgroup"`); `source_path` is relative to the repo root (`blogs/...README.md`); `github_url` is `<repo url>/blob/HEAD/<source_path>` or `""`; `folders` is `group / subgroup[ / post]`.
 - `collect_search_entries(dir_blogs: Path, domain: str, prefix: str, github_repo_url: str = "") -> list[SearchEntry]`: subgroups and non-draft posts with a VALID `blog_id` and H1, in scan order.
 - `markdown_to_search_text(content: str) -> str`: README to plain text (no front matter, local link line, images, markdown marks, HTML tags, fence lines; link text, code and `_` kept).
@@ -478,7 +478,7 @@ for u in report.uploaded:
     print(u.action, u.s3_url, u.content_type)
 ```
 
-`mask_search_slug(text: str, search_slug: str) -> str` replaces the slug with `<search-page>`; publish uses it on every log line, the CLI on its JSON.
+`mask_search_slug(text: str, search_slug: str) -> str` replaces the slug with `<search-page>`; publish uses it on every log line, the CLI on its JSON; the one exception is the last line of a real run, `🔎 search page: <full URL>`.
 
 ### `delete_r2_orphans(s3_client, bucket: str, prefix: str, domain: str, dir_built: Path | None = None, real_run: bool = False, verbose: bool = False, dir_blogs: Path | None = None, search_slug: str = "") -> DeleteReport`
 

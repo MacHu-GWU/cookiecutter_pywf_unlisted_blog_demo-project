@@ -49,6 +49,7 @@ mise run ulblog-check-mermaid      # 动过 mermaid 块就跑，退出码必须�
 ```bash
 mise run ulblog-deploy             # dry-run：对比 bucket，列出会上传的对象（agent 可跑）
 mise run ulblog-deploy-real-run    # 上传（只由用户跑）
+mise run ulblog-all-real-run       # 构建加上传，两步连着跑（只由用户跑）
 ```
 
 第一次上线前先做完 [13-publishing-to-r2.md](13-publishing-to-r2.md) 第 1 节的一次性配置。删文章、换图、下线一篇之后的清理，见同一份的第 5 节。
