@@ -1,15 +1,16 @@
-// Private full-text search over the embedded index (see search_page.py).
+// Private search over the embedded index (see search_page.py): ID, title,
+// description and folder names; the post bodies are not indexed.
 //
 // Matching is plain substring search on lowercased text, so Chinese needs no
 // word segmentation. Every whitespace-separated term must match somewhere
 // (AND). A CJK term with no exact hit in a page falls back to "all of its
 // character pairs appear", at a lower score. Weights: id > title >
-// description > folder names > body.
+// description > folder names.
 (function () {
     "use strict";
     var DROP_SIZE = 8;
     var TABLE_SIZE = 200;
-    var W = { id: 40, title: 10, titleStart: 6, desc: 3, folders: 2, body: 1 };
+    var W = { id: 40, title: 10, titleStart: 6, desc: 3, folders: 2 };
 
     var raw = JSON.parse(document.getElementById("ss-data").textContent);
     var docs = raw.map(function (e) {
@@ -20,7 +21,6 @@
             desc: e.description.toLowerCase(),
             // "01-markdown-features" also matches "markdown features".
             folders: (e.folders + " " + e.folders.replace(/[-_]/g, " ")).toLowerCase(),
-            body: e.body.toLowerCase(),
         };
     });
 
@@ -33,16 +33,6 @@
 
     var CJK = /[㐀-鿿豈-﫿]/;
 
-    function countOf(hay, needle, cap) {
-        var n = 0;
-        var i = hay.indexOf(needle);
-        while (i !== -1 && n < cap) {
-            n += 1;
-            i = hay.indexOf(needle, i + needle.length);
-        }
-        return n;
-    }
-
     function exactScore(d, t) {
         var s = 0;
         if (d.id === t) s += W.id;
@@ -53,13 +43,12 @@
         }
         if (d.desc.indexOf(t) !== -1) s += W.desc;
         if (d.folders.indexOf(t) !== -1) s += W.folders;
-        s += W.body * countOf(d.body, t, 5);
         return s;
     }
 
     function pairScore(d, t) {
         if (t.length < 3 || !CJK.test(t)) return 0;
-        var all = d.title + "\n" + d.desc + "\n" + d.folders + "\n" + d.body;
+        var all = d.title + "\n" + d.desc + "\n" + d.folders;
         for (var i = 0; i + 1 < t.length; i++) {
             if (all.indexOf(t.substr(i, 2)) === -1) return 0;
         }
@@ -110,19 +99,6 @@
         return out + esc(text.slice(last));
     }
 
-    function snippet(e, terms) {
-        var low = e.body.toLowerCase();
-        for (var i = 0; i < terms.length; i++) {
-            var at = low.indexOf(terms[i]);
-            if (at !== -1) {
-                var start = Math.max(0, at - 40);
-                var end = Math.min(e.body.length, at + terms[i].length + 60);
-                return (start ? "…" : "") + e.body.slice(start, end) + (end < e.body.length ? "…" : "");
-            }
-        }
-        return e.description || e.body.slice(0, 100);
-    }
-
     function copyButton(value, label) {
         return '<button type="button" class="ss-copy" data-copy="' + esc(value) +
             '" title="Copy ' + label + '">copy</button>';
@@ -157,7 +133,7 @@
                 "<td>" + path + copyButton(e.github_url || e.source_path, "path") + "</td>" +
                 "<td>" + kind + '<a href="' + esc(e.url) + '" rel="noreferrer">' + highlight(e.title, terms) + "</a>" +
                 copyButton(e.url, "link") +
-                (terms.length ? '<div class="ss-snip">' + highlight(snippet(e, terms), terms) + "</div>" : "") +
+                (e.description ? '<div class="ss-snip">' + highlight(e.description, terms) + "</div>" : "") +
                 "</td>" +
                 '<td><span class="ss-id">' + esc(e.blog_id) + "</span>" + copyButton(e.blog_id, "ID") + "</td>" +
                 "</tr>";

@@ -118,7 +118,6 @@ from .search_page import SEARCH_KIND_BLOG
 from .search_page import SEARCH_KIND_SUBGROUP
 from .search_page import SearchEntry
 from .search_page import is_valid_search_slug
-from .search_page import markdown_to_search_text
 from .search_page import collect_search_entries
 from .search_page import render_search_page
 from .search_page import write_search_page

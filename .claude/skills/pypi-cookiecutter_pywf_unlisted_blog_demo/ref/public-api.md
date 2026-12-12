@@ -438,9 +438,8 @@ The index the `ulblog-search` skill reads. Local only: it lists every page, so i
 The one page that lists every published page, for the owner only, protected by its unguessable path `<prefix>/<slug>/`.
 
 - `SEARCH_SLUG_LENGTH = 20`; `is_valid_search_slug(slug: str) -> bool`: exactly 20 characters of `BLOG_ID_CHARSET` (so never a valid `blog_id`). Generate one with `new_blog_id(length=SEARCH_SLUG_LENGTH)`.
-- `SearchEntry(kind, blog_id, title, url, source_path, github_url, folders, description, body)`: frozen dataclass; `kind` is `SEARCH_KIND_BLOG` (`"blog"`) or `SEARCH_KIND_SUBGROUP` (`"subgroup"`); `source_path` is relative to the repo root (`blogs/...README.md`); `github_url` is `<repo url>/blob/HEAD/<source_path>` or `""`; `folders` is `group / subgroup[ / post]`.
-- `collect_search_entries(dir_blogs: Path, domain: str, prefix: str, github_repo_url: str = "") -> list[SearchEntry]`: subgroups and non-draft posts with a VALID `blog_id` and H1, in scan order.
-- `markdown_to_search_text(content: str) -> str`: README to plain text (no front matter, local link line, images, markdown marks, HTML tags, fence lines; link text, code and `_` kept).
+- `SearchEntry(kind, blog_id, title, url, source_path, github_url, folders, description)`: frozen dataclass; `kind` is `SEARCH_KIND_BLOG` (`"blog"`) or `SEARCH_KIND_SUBGROUP` (`"subgroup"`); `source_path` is relative to the repo root (`blogs/...README.md`); `github_url` is `<repo url>/blob/HEAD/<source_path>` or `""`; `folders` is `group / subgroup[ / post]`.
+- `collect_search_entries(dir_blogs: Path, domain: str, prefix: str, github_repo_url: str = "") -> list[SearchEntry]`: subgroups and non-draft posts with a VALID `blog_id` and H1, in scan order. Bodies are not indexed (about 0.6 KB per post).
 - `render_search_page(entries: list[SearchEntry], title: str = "博客搜索") -> str`: one self-contained page (noindex, no-referrer, nothing external); the index is embedded as JSON with every `<` escaped.
 - `write_search_page(dir_built: Path, search_slug: str, entries: list[SearchEntry]) -> Path`: writes `dir_built/<slug>/index.html`; `ValueError` for an invalid slug.
 

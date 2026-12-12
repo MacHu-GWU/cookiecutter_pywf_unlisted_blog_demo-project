@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 
 """
-The private full-text search page: one self-contained HTML file that lists
-and searches every published page, for the owner only.
+The private search page: one self-contained HTML file that lists and searches
+every published page, for the owner only.
 
 **This is the one deliberate exception to the core rule.** Every other page
 leads to no other page; this one leads to all of them. It is protected only by
@@ -16,10 +16,14 @@ page. If the URL leaks, put a new slug in the config, rebuild, deploy, and run
 The page holds, for every page the build publishes (non-draft posts and
 subgroups with a VALID ``blog_id`` and H1): kind, ``blog_id``, title, public
 URL, source path, GitHub URL of the source (when ``ULBLOG_GITHUB_REPO_URL`` is
-set), the folder names, description and the body as plain text. The search
-runs in the browser over that embedded JSON: plain substring matching, so
-Chinese needs no word segmentation; a CJK term with no exact hit falls back to
-matching all its character pairs. See ``static/search.js``.
+set), the folder names and the description. **The body is not indexed**, by
+design: titles, descriptions and folder names keep the page near 0.6 KB per
+post (about 0.6 MB for 1000 posts, against about 25 MB with the bodies), far
+under the publisher's 5 MB object limit. To search the bodies, use the local
+``ulblog-search`` skill. The search runs in the browser over that embedded
+JSON: plain substring matching, so Chinese needs no word segmentation; a CJK
+term with no exact hit falls back to matching all its character pairs. See
+``static/search.js``.
 """
 
 from __future__ import annotations
@@ -28,15 +32,12 @@ import dataclasses
 import html as _html
 import importlib.resources
 import json
-import re
 from pathlib import Path
 
 from .constants import BLOG_ID_CHARSET
 from .constants import INDEX_HTML_FILENAME
-from .local_link import strip_local_link
 from .renderer import REFERRER_META_CONTENT
 from .renderer import ROBOTS_META_CONTENT
-from .renderer import strip_frontmatter
 from .scanner import list_blogs
 from .utils import build_blog_url
 
@@ -50,14 +51,6 @@ SEARCH_KIND_BLOG = "blog"
 SEARCH_KIND_SUBGROUP = "subgroup"
 
 _STATIC_PKG = importlib.resources.files(__package__).joinpath("static")
-
-_IMAGE_RE = re.compile(r"!\[[^\]]*\]\([^)]*\)")
-_LINK_RE = re.compile(r"\[([^\]]*)\]\([^)]*\)")
-_HTML_TAG_RE = re.compile(r"<[^>]+>")
-_FENCE_RE = re.compile(r"^\s{0,3}(```|~~~).*$", re.M)
-_LINE_MARK_RE = re.compile(r"^\s{0,3}(#{1,6}|>|[-*+]|\d+\.)\s+", re.M)
-# Emphasis and code marks; ``_`` is kept, so ``snake_case`` stays searchable.
-_INLINE_MARK_RE = re.compile(r"[*`~]+")
 
 
 def is_valid_search_slug(slug: str) -> bool:
@@ -78,25 +71,7 @@ class SearchEntry:
     github_url: str  #: The source on GitHub, or ``""`` without a repo URL.
     folders: str  #: Folder names from group down, joined by ``" / "``.
     description: str  #: The description, or ``""``.
-    body: str  #: The body as plain text (markdown marks removed).
     # fmt: on
-
-
-def markdown_to_search_text(content: str) -> str:
-    """
-    The body of a README as plain text for searching: no front matter, no
-    local link line, no images, link text kept, markdown marks and HTML tags
-    removed (``_`` kept, for identifiers), whitespace collapsed. Code inside
-    fences is kept; the fence lines are not.
-    """
-    text = strip_local_link(strip_frontmatter(content))
-    text = _IMAGE_RE.sub(" ", text)
-    text = _LINK_RE.sub(r"\1", text)
-    text = _HTML_TAG_RE.sub(" ", text)
-    text = _FENCE_RE.sub(" ", text)
-    text = _LINE_MARK_RE.sub(" ", text)
-    text = _INLINE_MARK_RE.sub("", text)
-    return " ".join(text.split())
 
 
 def _github_url(github_repo_url: str, source_path: str) -> str:
@@ -148,9 +123,6 @@ def collect_search_entries(
                         github_url=_github_url(github_repo_url, source_path),
                         folders=folders.replace("/", " / "),
                         description=description.value if description.is_valid else "",
-                        body=markdown_to_search_text(
-                            readme.read_text(encoding="utf-8")
-                        ),
                     )
                 )
     return entries
@@ -185,7 +157,7 @@ def render_search_page(entries: list[SearchEntry], title: str = "博客搜索") 
         f'<h1 class="ss-title">{title_safe}</h1>\n'
         '<div class="ss-box">\n'
         '<input id="ss-q" type="search" autocomplete="off" spellcheck="false" '
-        'placeholder="搜索标题、目录名、ID、正文 (按 / 聚焦, ↑↓ 选择, 回车打开)" '
+        'placeholder="搜索标题、简介、目录名、ID (按 / 聚焦, ↑↓ 选择, 回车打开)" '
         'aria-label="搜索">\n'
         '<ul id="ss-drop" class="ss-drop" role="listbox" hidden></ul>\n'
         "</div>\n"

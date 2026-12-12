@@ -147,7 +147,6 @@ def test():
     _ = api.SEARCH_KIND_SUBGROUP
     _ = api.SearchEntry
     _ = api.is_valid_search_slug
-    _ = api.markdown_to_search_text
     _ = api.collect_search_entries
     _ = api.render_search_page
     _ = api.write_search_page

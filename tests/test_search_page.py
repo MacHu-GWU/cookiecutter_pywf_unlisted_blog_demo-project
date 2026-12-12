@@ -5,10 +5,10 @@ from cookiecutter_pywf_unlisted_blog_demo.search_page import SEARCH_KIND_SUBGROU
 from cookiecutter_pywf_unlisted_blog_demo.search_page import SEARCH_SLUG_LENGTH
 from cookiecutter_pywf_unlisted_blog_demo.search_page import collect_search_entries
 from cookiecutter_pywf_unlisted_blog_demo.search_page import is_valid_search_slug
-from cookiecutter_pywf_unlisted_blog_demo.search_page import markdown_to_search_text
 from cookiecutter_pywf_unlisted_blog_demo.search_page import render_search_page
 from cookiecutter_pywf_unlisted_blog_demo.search_page import write_search_page
 
+import dataclasses
 import json
 import re
 
@@ -18,7 +18,6 @@ from cookiecutter_pywf_unlisted_blog_demo.constants import BLOG_ID_LENGTH
 from cookiecutter_pywf_unlisted_blog_demo.init import init_blog
 from cookiecutter_pywf_unlisted_blog_demo.init import init_group
 from cookiecutter_pywf_unlisted_blog_demo.init import init_subgroup
-from cookiecutter_pywf_unlisted_blog_demo.local_link import format_local_link_line
 from cookiecutter_pywf_unlisted_blog_demo.parser import parse_blog
 from cookiecutter_pywf_unlisted_blog_demo.utils import is_valid_blog_id
 from cookiecutter_pywf_unlisted_blog_demo.utils import new_blog_id
@@ -61,17 +60,6 @@ class TestSlug:
         assert not is_valid_search_slug(slug)
 
 
-def test_markdown_to_search_text():
-    content = (
-        "---\nblog_id: x\n---\n\n# Title\n\n"
-        + format_local_link_line("https://d/p/x/index.html")
-        + "\n\n## Part *one*\n\n- item [link text](https://a.b) ![img](a.png)\n"
-        "> quote <b>bold</b>\n\n```python\nprint(1)\n```\n\n`snake_case`\n"
-    )
-    text = markdown_to_search_text(content)
-    assert text == "Title Part one item link text quote bold print(1) snake_case"
-
-
 class TestCollect:
     def test_pages_and_fields(self, tmp_path):
         blogs, pub = _site(tmp_path)
@@ -92,7 +80,10 @@ class TestCollect:
         assert post.github_url == (
             f"{REPO}/blob/HEAD/blogs/g/my-series/01-render-features/README.md"
         )
-        assert "正文提到 Python 和 mermaid." in post.body
+        # The body is not indexed: no field carries it.
+        assert "正文提到" not in json.dumps(
+            dataclasses.asdict(post), ensure_ascii=False
+        )
 
     def test_no_repo_url_means_no_github_link(self, tmp_path):
         blogs, _ = _site(tmp_path)
@@ -116,10 +107,11 @@ class TestRender:
         assert [d["blog_id"] for d in data] == [e.blog_id for e in entries]
 
     def test_embedded_json_cannot_close_the_script(self, tmp_path):
-        blogs, pub = _site(tmp_path)
-        with pub.open("a", encoding="utf-8") as f:
-            f.write("\n`</script><script>alert(1)</script>`\n")
+        blogs, _ = _site(tmp_path)
         entries = collect_search_entries(blogs, domain=DOMAIN, prefix=PREFIX)
+        entries[0] = dataclasses.replace(
+            entries[0], description="</script><script>alert(1)</script>"
+        )
         page = render_search_page(entries)
         assert "alert(1)</script>" not in page
         assert page.count("</script>") == 2  # the data block and the code
