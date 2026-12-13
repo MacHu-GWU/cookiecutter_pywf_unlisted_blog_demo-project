@@ -1,23 +1,3 @@
-
-.. image:: https://readthedocs.org/projects/cookiecutter-pywf-unlisted-blog-demo/badge/?version=latest
-    :target: https://cookiecutter-pywf-unlisted-blog-demo.readthedocs.io/en/latest/
-    :alt: Documentation Status
-
-.. image:: https://github.com/MacHu-GWU/cookiecutter_pywf_unlisted_blog_demo-project/actions/workflows/main.yml/badge.svg
-    :target: https://github.com/MacHu-GWU/cookiecutter_pywf_unlisted_blog_demo-project/actions?query=workflow:CI
-
-.. image:: https://codecov.io/gh/MacHu-GWU/cookiecutter_pywf_unlisted_blog_demo-project/branch/main/graph/badge.svg
-    :target: https://codecov.io/gh/MacHu-GWU/cookiecutter_pywf_unlisted_blog_demo-project
-
-.. image:: https://img.shields.io/pypi/v/cookiecutter-pywf-unlisted-blog-demo.svg
-    :target: https://pypi.python.org/pypi/cookiecutter-pywf-unlisted-blog-demo
-
-.. image:: https://img.shields.io/pypi/l/cookiecutter-pywf-unlisted-blog-demo.svg
-    :target: https://pypi.python.org/pypi/cookiecutter-pywf-unlisted-blog-demo
-
-.. image:: https://img.shields.io/pypi/pyversions/cookiecutter-pywf-unlisted-blog-demo.svg
-    :target: https://pypi.python.org/pypi/cookiecutter-pywf-unlisted-blog-demo
-
 .. image:: https://img.shields.io/badge/✍️_Release_History!--None.svg?style=social&logo=github
     :target: https://github.com/MacHu-GWU/cookiecutter_pywf_unlisted_blog_demo-project/blob/main/release-history.rst
 
@@ -47,9 +27,6 @@
 
 Welcome to ``cookiecutter_pywf_unlisted_blog_demo`` Documentation
 ==============================================================================
-.. image:: https://cookiecutter-pywf-unlisted-blog-demo.readthedocs.io/en/latest/_static/cookiecutter_pywf_unlisted_blog_demo-logo.png
-    :target: https://cookiecutter-pywf-unlisted-blog-demo.readthedocs.io/en/latest/
-
 Publish a set of markdown blogs as static pages to a public Cloudflare R2 bucket, so that anyone with the link to one post can open it without logging in, but one link never leads to the other posts.
 
 - Content is organized as group / subgroup / blog. Only a subgroup gets a shareable table-of-contents page, and it lists only its own posts.
