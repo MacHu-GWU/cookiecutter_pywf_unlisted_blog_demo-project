@@ -19,6 +19,15 @@ x.y.z (Backlog)
 **Miscellaneous**
 
 
+1.0.0 (2026-12-13)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+The first stable version. Nothing changes in the blog pipeline, the ``ulblog`` CLI, the ``ulblog-*`` tasks or the published layout since 0.1.1.
+
+**Miscellaneous**
+
+- A generated blog repo's ``README.rst`` no longer shows the Read the Docs, CI, Codecov and PyPI badges or the docs logo, and drops the ``pip install`` section: a blog repo is never installed from PyPI.
+
+
 0.1.1 (2026-12-13)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 First release recorded in this file. Neither this seed nor the template repo had a release before, so this section describes everything a blog repo generated from this seed gets.

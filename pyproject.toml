@@ -2,7 +2,7 @@
 [project]
 name = "cookiecutter_pywf_unlisted_blog_demo"
 # Bump before each release (https://semver.org/), then ``mise run inst`` to update ``uv.lock``.
-version = "0.1.1"
+version = "1.0.0"
 description = "Publish unlisted blogs to a public Cloudflare R2 bucket: each post opens from its own link, but one link never leads to the others."
 # An SPDX license expression (PEP 639); keep ``LICENSE.txt`` in sync.
 # Read: https://packaging.python.org/en/latest/guides/writing-pyproject-toml/#license-and-license-files

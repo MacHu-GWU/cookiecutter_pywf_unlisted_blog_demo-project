@@ -9,9 +9,6 @@
 .. image:: https://img.shields.io/badge/Link-API-blue.svg
     :target: https://cookiecutter-pywf-unlisted-blog-demo.readthedocs.io/en/latest/py-modindex.html
 
-.. image:: https://img.shields.io/badge/Link-Install-blue.svg
-    :target: `install`_
-
 .. image:: https://img.shields.io/badge/Link-GitHub-blue.svg
     :target: https://github.com/MacHu-GWU/cookiecutter_pywf_unlisted_blog_demo-project
 
@@ -35,21 +32,3 @@ Publish a set of markdown blogs as static pages to a public Cloudflare R2 bucket
 - One ``ulblog`` CLI and a set of ``mise`` tasks cover the whole pipeline: assign IDs, regenerate tables of contents, build HTML, upload to R2, clean up orphans. Every command that changes something is a dry-run unless you ask for ``-real-run``.
 
 Start with ``mise run inst``, then ``mise run ulblog-build-real-run``, and open ``tmp/build/blogs/<blog_id>/index.html``.
-
-
-.. _install:
-
-Install
-------------------------------------------------------------------------------
-
-``cookiecutter_pywf_unlisted_blog_demo`` is released on PyPI, so all you need is to:
-
-.. code-block:: console
-
-    $ pip install cookiecutter-pywf-unlisted-blog-demo
-
-To upgrade to latest version:
-
-.. code-block:: console
-
-    $ pip install --upgrade cookiecutter-pywf-unlisted-blog-demo
