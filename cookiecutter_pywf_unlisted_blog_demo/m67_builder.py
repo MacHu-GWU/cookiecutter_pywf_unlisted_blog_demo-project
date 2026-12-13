@@ -472,7 +472,7 @@ def _build_all_blogs_impl(
         )
         extra_paths.append(write_search_page(dir_built, search_slug, entries))
         search_entries = len(entries)
-        logger.info(f"🔎 search page: on ({search_entries} pages)")
+        logger.info(f"🔎 search page: on ({search_entries} entries)")
     else:
         logger.info("🔎 search page: off (ULBLOG_SEARCH_SLUG not set)")
 

@@ -5,7 +5,8 @@
 // word segmentation. Every whitespace-separated term must match somewhere
 // (AND). A CJK term with no exact hit in a page falls back to "all of its
 // character pairs appear", at a lower score. Weights: id > title >
-// description > folder names.
+// description > folder names. Two toggles filter by kind (subgroup, blog);
+// both are on by default.
 (function () {
     "use strict";
     var DROP_SIZE = 8;
@@ -23,6 +24,9 @@
             folders: (e.folders + " " + e.folders.replace(/[-_]/g, " ")).toLowerCase(),
         };
     });
+
+    var KIND_LABEL = { subgroup: "系列", blog: "博文" };
+    var kindOn = { subgroup: true, blog: true };
 
     var input = document.getElementById("ss-q");
     var drop = document.getElementById("ss-drop");
@@ -57,11 +61,12 @@
 
     function search(q) {
         var terms = q.toLowerCase().split(/\s+/).filter(Boolean);
+        var pool = docs.filter(function (d) { return kindOn[d.e.kind]; });
         if (!terms.length) {
-            return docs.map(function (d) { return { d: d, s: 0 }; });
+            return pool.map(function (d) { return { d: d, s: 0 }; });
         }
         var out = [];
-        docs.forEach(function (d) {
+        pool.forEach(function (d) {
             var total = 0;
             for (var i = 0; i < terms.length; i++) {
                 var s = exactScore(d, terms[i]) || pairScore(d, terms[i]);
@@ -113,26 +118,28 @@
             var e = r.d.e;
             return '<li role="option" data-i="' + i + '"' + (i === active ? ' class="active"' : "") + ">" +
                 '<div class="ss-d-title">' + highlight(e.title, terms) + "</div>" +
-                '<div class="ss-d-path">' + highlight(e.folders, terms) + " · " + esc(e.blog_id) + "</div></li>";
+                '<div class="ss-d-path">' + KIND_LABEL[e.kind] + " · " + highlight(e.folders, terms) +
+                " · " + esc(e.blog_id) + "</div></li>";
         }).join("");
         drop.hidden = false;
     }
 
     function renderTable(terms) {
         var shown = current.slice(0, TABLE_SIZE);
-        count.textContent = terms.length
-            ? "找到 " + current.length + " 篇" + (current.length > TABLE_SIZE ? ", 显示前 " + TABLE_SIZE + " 篇" : "")
-            : "共 " + docs.length + " 篇, 输入关键词开始搜索";
+        count.textContent = (terms.length ? "找到 " : "共 ") + current.length + " 条" +
+            (current.length > TABLE_SIZE ? ", 显示前 " + TABLE_SIZE + " 条" : "") +
+            (terms.length ? "" : ", 输入关键词开始搜索");
         rows.innerHTML = shown.map(function (r) {
             var e = r.d.e;
             var path = e.github_url
                 ? '<a href="' + esc(e.github_url) + '" target="_blank" rel="noopener noreferrer">' + highlight(e.source_path, terms) + "</a>"
                 : highlight(e.source_path, terms);
-            var kind = e.kind === "subgroup" ? '<span class="ss-kind">系列</span>' : "";
+            var title = '<a href="' + esc(e.url) + '" rel="noreferrer">' + highlight(e.title, terms) + "</a>" +
+                copyButton(e.url, "link");
             return "<tr>" +
                 "<td>" + path + copyButton(e.github_url || e.source_path, "path") + "</td>" +
-                "<td>" + kind + '<a href="' + esc(e.url) + '" rel="noreferrer">' + highlight(e.title, terms) + "</a>" +
-                copyButton(e.url, "link") +
+                '<td><span class="ss-kind ss-kind-' + e.kind + '">' + KIND_LABEL[e.kind] + "</span></td>" +
+                "<td>" + title +
                 (e.description ? '<div class="ss-snip">' + highlight(e.description, terms) + "</div>" : "") +
                 "</td>" +
                 '<td><span class="ss-id">' + esc(e.blog_id) + "</span>" + copyButton(e.blog_id, "ID") + "</td>" +
@@ -159,6 +166,16 @@
         if (newTab) window.open(r.d.e.url, "_blank", "noopener,noreferrer");
         else window.location.href = r.d.e.url;
     }
+
+    document.querySelectorAll(".ss-filter").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+            var kind = btn.getAttribute("data-kind");
+            kindOn[kind] = !kindOn[kind];
+            btn.classList.toggle("on", kindOn[kind]);
+            btn.setAttribute("aria-pressed", String(kindOn[kind]));
+            update();
+        });
+    });
 
     input.addEventListener("input", update);
     input.addEventListener("focus", function () { renderDrop(terms()); });

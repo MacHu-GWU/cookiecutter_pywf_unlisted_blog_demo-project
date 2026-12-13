@@ -54,7 +54,7 @@ class TestCollect:
         entries = collect_search_entries(
             blogs, domain=DOMAIN, prefix=PREFIX, github_repo_url=REPO + "/"
         )
-        # Subgroup first, then its posts; no draft, no page without an H1.
+        # Subgroup first, then its posts; no group, no draft, no page without an H1.
         assert [e.kind for e in entries] == [SEARCH_KIND_SUBGROUP, SEARCH_KIND_BLOG]
         sg, post = entries
         assert sg.title == "系列标题"
@@ -93,6 +93,14 @@ class TestRender:
         )
         data = json.loads(match.group(1))
         assert [d["blog_id"] for d in data] == [e.blog_id for e in entries]
+        # Two kind filters, both on by default, and a kind column.
+        assert 'data-kind="group"' not in page
+        for kind, label in (("subgroup", "系列"), ("blog", "博文")):
+            assert (
+                f'<button type="button" class="ss-filter on" data-kind="{kind}" '
+                f'aria-pressed="true">{label}</button>'
+            ) in page
+        assert "<th>路径</th><th>类型</th><th>标题</th><th>ID</th>" in page
 
     def test_embedded_json_cannot_close_the_script(self, tmp_path):
         blogs, _ = _site(tmp_path)

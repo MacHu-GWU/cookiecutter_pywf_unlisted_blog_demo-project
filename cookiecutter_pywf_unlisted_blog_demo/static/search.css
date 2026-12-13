@@ -77,17 +77,31 @@ mark { background: var(--mark); color: inherit; border-radius: 2px; }
 }
 .ss-table th { color: var(--muted); font-weight: 600; font-size: 13px; }
 .ss-table td:nth-child(1) { width: 34%; word-break: break-all; font-size: 13px; }
-.ss-table td:nth-child(3) { width: 13em; white-space: nowrap; }
+.ss-table td:nth-child(2) { width: 4.5em; }
+.ss-table td:nth-child(4) { width: 13em; white-space: nowrap; }
 .ss-snip { color: var(--muted); font-size: 13px; margin-top: 4px; }
 .ss-kind {
     display: inline-block;
-    font-size: 11px;
-    padding: 0 6px;
-    margin-right: 6px;
-    border: 1px solid var(--border);
+    font-size: 12px;
+    padding: 0 8px;
     border-radius: 10px;
+    white-space: nowrap;
+    border: 1px solid var(--border);
     color: var(--muted);
 }
+.ss-kind-subgroup { color: #1a7f37; border-color: #1a7f37; }
+.ss-kind-blog { color: var(--accent); border-color: var(--accent); }
+.ss-filters { display: flex; gap: 8px; margin-top: 12px; }
+.ss-filter {
+    padding: 2px 12px;
+    font-size: 13px;
+    color: var(--muted);
+    background: transparent;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    cursor: pointer;
+}
+.ss-filter.on { color: var(--fg); background: var(--active); border-color: var(--accent); }
 .ss-id { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
 .ss-copy {
     margin-left: 6px;

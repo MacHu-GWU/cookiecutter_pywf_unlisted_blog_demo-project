@@ -59,7 +59,7 @@ class SearchEntry:
     """One page in the search index."""
 
     # fmt: off
-    kind: str  #: :data:`SEARCH_KIND_BLOG` or :data:`SEARCH_KIND_SUBGROUP`.
+    kind: str  #: ``SEARCH_KIND_SUBGROUP`` or ``SEARCH_KIND_BLOG``.
     blog_id: str  #: The page's ``blog_id``.
     title: str  #: The H1.
     url: str  #: Public URL of the page's ``index.html``.
@@ -150,9 +150,13 @@ def render_search_page(entries: list[SearchEntry], title: str = "博客搜索") 
         'aria-label="搜索">\n'
         '<ul id="ss-drop" class="ss-drop" role="listbox" hidden></ul>\n'
         "</div>\n"
+        '<div class="ss-filters" role="group" aria-label="类型">\n'
+        '<button type="button" class="ss-filter on" data-kind="subgroup" aria-pressed="true">系列</button>\n'
+        '<button type="button" class="ss-filter on" data-kind="blog" aria-pressed="true">博文</button>\n'
+        "</div>\n"
         '<p id="ss-count" class="ss-count"></p>\n'
         '<table class="ss-table">\n'
-        "<thead><tr><th>路径</th><th>标题</th><th>ID</th></tr></thead>\n"
+        "<thead><tr><th>路径</th><th>类型</th><th>标题</th><th>ID</th></tr></thead>\n"
         '<tbody id="ss-rows"></tbody>\n'
         "</table>\n"
         "</main>\n"
