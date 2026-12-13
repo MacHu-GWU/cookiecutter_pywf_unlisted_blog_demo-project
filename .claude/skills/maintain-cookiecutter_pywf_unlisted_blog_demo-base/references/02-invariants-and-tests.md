@@ -1,14 +1,14 @@
 ---
-description: "The invariants that make the blogs unlisted: what is published (index.html, index.md, never _plan.md or drafts), what links a page and its AI reader prompt may contain, the blog_id contract, noindex, the build guards of publish and delete-orphans, the module layering rule, and the tests that guard each one. Read before changing the build (m66_build_worker, m67_builder), the renderer, the 文章目录 code (m52_toc, m64_update_subgroup), the publisher (m71_r2, m72_publisher), blog_id code, or the module layering, or when an invariant test fails."
+description: "Every invariant that makes the blogs unlisted or keeps the build safe, with the code that enforces it and the test that guards it: what is published, what a page and its AI reader prompt may link, the two exceptions (_vendor, the search page), the build guards of publish and delete-orphans, the blog_id contract, and the module layering rule. Read before changing the build, the renderer, the 文章目录 code, the publisher, blog_id code or the module layering, or when an invariant test fails."
 ---
 
-# Core Invariants
+# Invariants and Their Tests
 
-The library exists for one rule: **a single post opens from its own link, but one link never leads to the others.** The design rationale lives in the design reference (`00-design`) of the `ulblog-base` skill (`.claude/skills/ulblog-base/`); this file lists what the code must keep true.
+The rules and why they exist are in the `ulblog-base` skill: the core rule, its two exceptions and the accepted leaks in `00-design`, the build guards in `01-pipeline` and `13-r2-operations`. This file says where the code keeps each rule and which test fails if it breaks. A change that would turn a row false is a design change: ask the user first.
 
 ---
 
-## 1. The invariants and their tests
+## 1. The table
 
 | Invariant | Enforced in | Test |
 | :--- | :--- | :--- |
@@ -30,29 +30,16 @@ The library exists for one rule: **a single post opens from its own link, but on
 | A slug changed in the config makes the build stale (the manifest stores only the slug's SHA-256, `m12_ids.hash_search_slug`); after a rebuild the old search page is an ordinary orphan, so rotating the slug retires a leaked URL | `m61_build_manifest.check_build_is_fresh(search_slug=...)`, `m72_publisher` | `tests/test_m72_publisher.py::TestBuildGuards::test_rotating_the_search_slug_retires_the_old_page`, `tests/test_m61_build_manifest.py::TestCheckBuildIsFresh::test_search_slug_must_match_without_being_stored` |
 | Nothing under `<prefix>/_vendor/` is ever an orphan: an older mermaid version stays for readers holding an old page | `m72_publisher._delete_r2_orphans_impl` filters the `_vendor/` prefix | `tests/test_m72_publisher.py::TestBuildGuards::test_vendor_folder_is_shared_and_never_an_orphan` |
 | A `blog_id` is never replaced: repair fills only MISSING ones and refuses an INVALID one before writing anything | `m63_repair.repair_blog_ids` raises `InvalidBlogIdError` (CLI exit 2) | `tests/test_m63_repair.py::TestGenerateId::test_invalid_id_is_refused` |
-| Module layering: a numbered module `mXY_*` imports only lower-numbered modules plus `constants`, `paths` and `logger`; only `cli` and `api` read `config`; no two modules share a number. It keeps the pure layers (models, text, page artifacts) free of R2 and config, so the invariants above can be tested without either | the module numbering (`01-architecture.md`) | `tests/test_api.py::test_module_layering` |
+| Module layering: a numbered module `mXY_*` imports only lower-numbered modules plus `constants`, `paths` and `logger`; only `cli` and `api` read `config`; no two modules share a number. It keeps the pure layers (models, text, page artifacts) free of R2 and config, so the invariants above can be tested without either | the module numbering (`01-code-map.md`) | `tests/test_api.py::test_module_layering` |
 
-- The search page is a deliberate, owner-only exception decided by the user on 2026-12-11 (they chose publishing with a secret slug over a local-only page, knowing a leaked URL exposes the whole collection until the slug is rotated). It does not open the door to other listing pages: any further page that links to more than its own posts is still a design change.
-- A change that adds any of these is a design change, not a feature: a breadcrumb, "next post" or "back to series" link, a root `index.html`, a sitemap, an RSS feed, a group page, a key that contains a folder name. Stop and ask the user.
-- The only reference a page makes outside its own directory is `../_vendor/mermaid@<version>/mermaid.min.js`, and only on a page with a diagram (`test_blog_page_links_only_to_itself` allows exactly that path). `_vendor/` holds third-party code that knows nothing about any post, so guessing its URL leads to no page. Putting anything there that depends on the posts (a list, a shared asset of one series, a generated file) is a design change: ask first.
-- Hand-written links between posts in a post's body are allowed: the writing standard only advises against them. The tests above build posts without such links, so they check that the *system* adds none. Do not turn the advice into a check. (The hand-written AI reader link is different: it is a generated element, so the parser rejects it.)
-- `index.md` publishes the front matter too (`description`, `author`, dates). That is by design; never put anything there that must stay private.
-- An AI reader prompt is a URL fragment on a third-party page (`mini-tools.easyscalecloud.com`); the fragment never reaches that server and the page sends `no-referrer`. A prompt must never name a URL other than the page's own `index.md`, or for a subgroup, its own posts'. Adding any other URL to a prompt template in `constants.py` is a design change.
+- Hand-written links between posts are allowed in a body (advised against, not checked); the tests above build posts without them, so they check that the *system* adds none. Do not turn the advice into a check. A hand-written AI reader link is different: it is generated, so the parser rejects it.
 
 ---
 
-## 2. The `blog_id` contract
+## 2. The `blog_id` contract in code
 
 - 16 characters from `constants.BLOG_ID_CHARSET` (57 characters: base62 minus `0`, `1`, `l`, `o`, `O`), about 93 bits, generated by `m12_ids.new_blog_id` with `secrets.choice`.
 - Assigned once by `m63_repair.repair_blog_ids` or `m62_init.init_*`, then never changed: `repair` fills only MISSING ids, leaves every VALID `blog_id` untouched, and raises `m63_repair.InvalidBlogIdError` on an INVALID one (almost always a typo of a published id: replacing it would move the post to a new URL and let `delete-orphans` break the old one; the author restores it by hand) and `m63_repair.DuplicateBlogIdError` on duplicates, both before any write. `m67_builder.build_all_blogs` raises `ValueError` on duplicates too. Both find duplicates with `m12_ids.find_duplicates`.
 - Taking a post down is `draft: true`, a rebuild, then `delete-orphans`; removing the `blog_id` from a README that is not a draft does not work, because the guard searches the raw README text.
 - A retired `blog_id` must never be reused. There is no registry of retired IDs (the original design called for one); the entropy makes a collision impractical. If a registry is ever added, `repair` must check it.
 - Subgroups have a `blog_id` in the same front matter field as blogs, and share the same namespace.
-
----
-
-## 3. Accepted leaks
-
-- An image URL contains its post's `blog_id`, so a leaked image leads back to its post (one directory per page keeps relative image paths working).
-- A leaked subgroup link exposes that whole series, by design.
-- `*-viz.html` companion pages are hand-written and copied as they are; the renderer's noindex does not apply to them. The sample `blogs/.../demo-viz.html` sets its own meta tags.

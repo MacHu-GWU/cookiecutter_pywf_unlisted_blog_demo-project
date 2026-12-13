@@ -72,7 +72,9 @@ blogs/<group>/<subgroup>/<NN>-<slug>/
 [交互演示](demo-viz.html)
 ```
 
-示例见 `blogs/sample-group/sample-subgroup/01-markdown-rendering-showcase/demo-viz.html`。
+附页是原样复制的，不经过渲染器，所以构建不会替它加 `<meta name="robots" content="noindex,nofollow">` 和 `<meta name="referrer" content="no-referrer">`，要在附页自己的 `<head>` 里写上。
+
+示例见 `blogs/sample-group/sample-subgroup/01-markdown-rendering-showcase/demo-viz.html`。它自己就带着这两个 meta。
 
 ### 附页的三条硬约束
 

@@ -91,6 +91,14 @@ https://<domain>/<prefix>/<blog_id>/index.html
 
 **Open Graph。** 页面带 `og:title`、`og:description`、`og:type` 和 `og:url`，`og:url` 只是本页自己的 URL。贴进聊天软件时有标题和摘要的预览，这不会多暴露任何一页。
 
+
+**接受的泄露。** 下面几条是一页一目录、单篇可分享这个设计的代价，都是有意接受的：
+
+- 图片 URL 里带着所属博文的 `blog_id`，泄露一张图就能找回那一篇（第 4 节）。
+- subgroup 的链接本来就列出整个系列，分享它等于分享这个系列。
+- `index.md` 连同 front matter 一起公开：`description`、`author` 和日期读者都看得到。不要在 front matter 里写任何必须保密的东西。
+- 手写的 `*-viz.html` 附页原样复制，不经过渲染器，所以不会自动带上 noindex 和 no-referrer，要在附页自己的 `<head>` 里写。
+
 ---
 
 ## 6. `blog_id`
